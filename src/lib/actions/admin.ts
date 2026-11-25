@@ -1,7 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, count, eq, isNull, ne, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -12,7 +12,7 @@ import type { ActionState } from "@/components/forms";
 import type { ServiceCategory } from "@/db/schema";
 import { canGrant, legacyRole, safeToChange } from "@/lib/roles";
 import { audit, changes } from "@/lib/audit";
-import { intOrNull, kwdToFils, langFrom, password, passwordProblem, str, t, UUID_RE } from "./helpers";
+import { intOrNull, langFrom, requiredKwd, password, passwordProblem, str, t, UUID_RE } from "./helpers";
 
 const CATEGORIES: ServiceCategory[] = ["ppf", "ceramic", "tint", "detailing", "other"];
 
@@ -24,23 +24,63 @@ export async function saveService(_: ActionState, formData: FormData): Promise<A
   const nameEn = str(formData, "nameEn");
   const nameAr = str(formData, "nameAr");
   const category = str(formData, "category") as ServiceCategory;
-  const priceFils = kwdToFils(str(formData, "price"));
+  // Either a fixed price, or the price is entered on each job.
+  const priceOnJob = str(formData, "pricing") === "job";
+  const priceFils = priceOnJob ? 0 : requiredKwd(str(formData, "price"));
   const warrantyMonths = intOrNull(str(formData, "warrantyMonths")) ?? 0;
   if (!nameEn || !nameAr || !CATEGORIES.includes(category) || priceFils === null || warrantyMonths < 0) {
     return { error: dict.common.required };
   }
-  const values = { nameEn, nameAr, category, priceFils, warrantyMonths, active: formData.get("active") === "on" };
+  const values = { nameEn, nameAr, category, priceFils, priceOnJob, warrantyMonths, active: formData.get("active") === "on" };
 
   const db = await getDb();
   if (UUID_RE.test(id)) {
     const [before] = await db.select().from(schema.services).where(eq(schema.services.id, id)).limit(1);
+    if (!before || before.deletedAt) return { error: dict.services.deletedLocked };
     await db.update(schema.services).set(values).where(eq(schema.services.id, id));
-    await audit("service.update", { type: "service", id, label: nameEn }, changes(before, values, ["nameEn", "nameAr", "category", "priceFils", "warrantyMonths", "active"]));
+    await audit("service.update", { type: "service", id, label: nameEn }, changes(before, values, ["nameEn", "nameAr", "category", "priceFils", "priceOnJob", "warrantyMonths", "active"]));
   } else {
     const [row] = await db.insert(schema.services).values(values).returning({ id: schema.services.id });
-    await audit("service.create", { type: "service", id: row.id, label: nameEn }, { priceFils, warrantyMonths });
+    await audit("service.create", { type: "service", id: row.id, label: nameEn }, { priceFils: priceOnJob ? undefined : priceFils, priceOnJob, warrantyMonths });
   }
   redirect(`/${lang}/services`);
+}
+
+/**
+ * Deletes a service. One never used on a job goes completely. One that was used is retired: it
+ * leaves the catalog and the job forms, while past jobs, invoices and reports keep it as it was
+ * (job lines hold their own copy of the name and price).
+ */
+export async function deleteService(_: ActionState, formData: FormData): Promise<ActionState> {
+  const lang = langFrom(formData);
+  await requirePermission(lang, "services.manage");
+  const id = str(formData, "id");
+  if (!UUID_RE.test(id)) return { error: t(lang).common.errorGeneric };
+  const db = await getDb();
+  const [s] = await db.select().from(schema.services).where(and(eq(schema.services.id, id), isNull(schema.services.deletedAt))).limit(1);
+  if (!s) redirect(`/${lang}/services`);
+  const [{ n }] = await db.select({ n: count() }).from(schema.jobItems).where(eq(schema.jobItems.serviceId, id));
+  if (n === 0) {
+    await db.delete(schema.services).where(eq(schema.services.id, id));
+    await audit("service.delete", { type: "service", label: s.nameEn });
+  } else {
+    await db.update(schema.services).set({ active: false, deletedAt: new Date() }).where(eq(schema.services.id, id));
+    await audit("service.delete", { type: "service", id, label: s.nameEn }, { jobs: n });
+  }
+  redirect(`/${lang}/services`);
+}
+
+/** Brings a deleted service back into the catalog. */
+export async function restoreService(_: ActionState, formData: FormData): Promise<ActionState> {
+  const lang = langFrom(formData);
+  await requirePermission(lang, "services.manage");
+  const id = str(formData, "id");
+  if (!UUID_RE.test(id)) return { error: t(lang).common.errorGeneric };
+  const db = await getDb();
+  const done = await db.update(schema.services).set({ active: true, deletedAt: null }).where(eq(schema.services.id, id)).returning({ name: schema.services.nameEn });
+  if (done[0]) await audit("service.restore", { type: "service", id, label: done[0].name });
+  refresh();
+  return undefined;
 }
 
 export async function createUser(_: ActionState, formData: FormData): Promise<ActionState> {

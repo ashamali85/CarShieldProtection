@@ -227,8 +227,12 @@ export const services = pgTable("services", {
   nameAr: text("name_ar").notNull(),
   category: serviceCategory("category").notNull().default("other"),
   priceFils: integer("price_fils").notNull().default(0),
+  /** No fixed price: staff enter the price on each job (priceFils is unused then). */
+  priceOnJob: boolean("price_on_job").notNull().default(false),
   warrantyMonths: integer("warranty_months").notNull().default(0),
   active: boolean("active").notNull().default(true),
+  /** Set when a service that was used on jobs is deleted: it leaves the catalog, its history stays. */
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -283,6 +287,8 @@ export const jobItems = pgTable(
     nameEn: text("name_en").notNull(),
     nameAr: text("name_ar").notNull(),
     priceFils: integer("price_fils").notNull(),
+    /** The price was entered on this job (the service has no fixed price), so it may be edited here. */
+    priceOnJob: boolean("price_on_job").notNull().default(false),
     quantity: integer("quantity").notNull().default(1),
     warrantyMonths: integer("warranty_months").notNull().default(0),
   },

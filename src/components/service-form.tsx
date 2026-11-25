@@ -23,15 +23,33 @@ export function ServiceForm({ lang, t, service }: { lang: Locale; t: Dictionary;
             ))}
           </select>
         </div>
-        <Field
-          label={t.services.price}
-          name="price"
-          required
-          inputMode="decimal"
-          dir="ltr"
-          placeholder="0.000"
-          defaultValue={service ? (service.priceFils / 1000).toFixed(3) : ""}
-        />
+        {/* Fixed price, or priced on each job (then the price box is hidden). */}
+        <fieldset className="group sm:col-span-2">
+          <legend className="label">{t.services.pricing}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
+              <input type="radio" name="pricing" value="fixed" defaultChecked={!service?.priceOnJob} className="mt-0.5 accent-brand-600" />
+              <span className="text-sm font-medium">{t.services.fixedPrice}</span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
+              <input type="radio" name="pricing" value="job" id="pricing-job" defaultChecked={!!service?.priceOnJob} className="mt-0.5 accent-brand-600" />
+              <span className="text-sm">
+                <span className="block font-medium">{t.services.priceOnJob}</span>
+                <span className="block text-xs text-muted">{t.services.priceOnJobHint}</span>
+              </span>
+            </label>
+          </div>
+          <div className="mt-3 max-w-xs group-has-[#pricing-job:checked]:hidden">
+            <Field
+              label={t.services.price}
+              name="price"
+              inputMode="decimal"
+              dir="ltr"
+              placeholder="0.000"
+              defaultValue={service && !service.priceOnJob ? (service.priceFils / 1000).toFixed(3) : ""}
+            />
+          </div>
+        </fieldset>
         <Field
           label={t.services.warranty}
           name="warrantyMonths"

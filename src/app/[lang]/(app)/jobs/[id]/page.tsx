@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { eq, sum } from "drizzle-orm";
+import { and, eq, isNull, sum } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { getDb, schema } from "@/db";
 import { formatDate, formatDateTime, formatMoney } from "@/i18n";
@@ -10,7 +10,7 @@ import { todayKuwait, toLocalInput } from "@/lib/dates";
 import { jobMaterials } from "@/lib/inventory";
 import { formatQty } from "@/i18n";
 import { UUID_RE } from "@/lib/actions/helpers";
-import { addJobItem, removeJobItem, saveQcChecklist, setJobMaterial, setJobStatus, updateJobDetails } from "@/lib/actions/jobs";
+import { addJobItem, removeJobItem, saveQcChecklist, setJobItemPrice, setJobMaterial, setJobStatus, updateJobDetails } from "@/lib/actions/jobs";
 import { jobDiscount, percentText, QC_CHECKS, qcComplete, subtotalOf } from "@/lib/pricing";
 import { assignableStaff } from "@/lib/staff";
 import { DiscountField } from "@/components/discount-field";
@@ -79,7 +79,11 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
     db.select().from(schema.jobItems).where(eq(schema.jobItems.jobId, id)).orderBy(schema.jobItems.nameEn),
     db.select().from(schema.invoices).where(eq(schema.invoices.jobId, id)).limit(1),
     db.select().from(schema.warranties).where(eq(schema.warranties.jobId, id)).orderBy(schema.warranties.code),
-    db.select().from(schema.services).where(eq(schema.services.active, true)).orderBy(schema.services.nameEn),
+    db
+      .select()
+      .from(schema.services)
+      .where(and(eq(schema.services.active, true), isNull(schema.services.deletedAt)))
+      .orderBy(schema.services.nameEn),
     assignableStaff(db),
     job.status === "in_progress"
       ? db
@@ -177,9 +181,30 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
                         <span className="block font-medium">{name(i)}</span>
                         <span className="block text-xs text-muted">
                           {i.warrantyMonths > 0 ? `${i.warrantyMonths} ${t.common.months}` : t.services.noWarranty}
+                          {i.priceOnJob && <> · {t.jobs.onJobPrice}</>}
                         </span>
                       </td>
-                      <td className="num text-end whitespace-nowrap">{formatMoney(i.priceFils * i.quantity, lang)}</td>
+                      <td className="num text-end whitespace-nowrap">
+                        {editable && i.priceOnJob ? (
+                          <ActionForm action={setJobItemPrice} hidden={{ lang, jobId: job.id, itemId: i.id }} className="flex items-center justify-end gap-1">
+                            <label htmlFor={`price-${i.id}`} className="sr-only">
+                              {t.jobs.priceFor.replace("{name}", name(i))}
+                            </label>
+                            <input
+                              id={`price-${i.id}`}
+                              name="price"
+                              inputMode="decimal"
+                              dir="ltr"
+                              required
+                              defaultValue={(i.priceFils / 1000).toFixed(3)}
+                              className="input min-h-9 w-28 py-1 text-end"
+                            />
+                            <SubmitButton className="btn-secondary min-h-9 px-2 text-xs">{t.jobs.savePrice}</SubmitButton>
+                          </ActionForm>
+                        ) : (
+                          formatMoney(i.priceFils * i.quantity, lang)
+                        )}
+                      </td>
                       {editable && (
                         <td className="w-10 text-end">
                           <form action={removeJobItem}>
@@ -231,10 +256,26 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
                   </option>
                   {services.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {name(s)} — {formatMoney(s.priceFils, lang)}
+                      {name(s)} — {s.priceOnJob ? t.services.priceOnJobShort : formatMoney(s.priceFils, lang)}
                     </option>
                   ))}
                 </select>
+                {services.some((s) => s.priceOnJob) && (
+                  <>
+                    <label htmlFor="add-price" className="sr-only">
+                      {t.jobs.addPrice}
+                    </label>
+                    <input
+                      id="add-price"
+                      name="price"
+                      inputMode="decimal"
+                      dir="ltr"
+                      placeholder={t.jobs.addPrice}
+                      title={t.jobs.addPriceHint}
+                      className="input w-36"
+                    />
+                  </>
+                )}
                 <SubmitButton className="btn-secondary">{t.common.add}</SubmitButton>
               </ActionForm>
             )}

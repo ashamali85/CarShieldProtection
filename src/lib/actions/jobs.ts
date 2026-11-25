@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, sql, sum } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, sum } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -13,7 +13,7 @@ import { clampJobStock, consumeJobItems, jobMaterialUse, moveStock, restoreJobSt
 import { jobDiscount, parsePercent, QC_CHECKS, qcComplete, subtotalOf, type DiscountInput } from "@/lib/pricing";
 import { formatMoney } from "@/i18n";
 import type { Locale } from "@/i18n";
-import { kwdToFils, langFrom, optStr, qtyToMilli, str, t, UUID_RE } from "./helpers";
+import { kwdToFils, langFrom, optStr, qtyToMilli, requiredKwd, str, t, UUID_RE } from "./helpers";
 import { nextDocCode, nextDocCodes } from "@/lib/doc-numbers";
 import { audit, changes } from "@/lib/audit";
 
@@ -125,8 +125,19 @@ export async function createJob(_: ActionState, formData: FormData): Promise<Act
     .limit(1);
   if (!vehicle) return { error: dict.jobs.chooseVehicle };
 
-  const chosen = await db.select().from(schema.services).where(inArray(schema.services.id, serviceIds));
+  const chosen = await db
+    .select()
+    .from(schema.services)
+    .where(and(inArray(schema.services.id, serviceIds), eq(schema.services.active, true), isNull(schema.services.deletedAt)));
   if (chosen.length === 0) return { error: dict.jobs.chooseServices };
+  // Services without a fixed price take the price typed in for this job.
+  const prices = new Map<string, number>();
+  for (const s of chosen) {
+    if (!s.priceOnJob) continue;
+    const p = requiredKwd(str(formData, `price_${s.id}`));
+    if (p === null) return { error: dict.jobs.enterPrice.replace("{name}", lang === "ar" ? s.nameAr : s.nameEn) };
+    prices.set(s.id, p);
+  }
 
   const [job] = await db
     .insert(schema.jobs)
@@ -148,7 +159,8 @@ export async function createJob(_: ActionState, formData: FormData): Promise<Act
       serviceId: s.id,
       nameEn: s.nameEn,
       nameAr: s.nameAr,
-      priceFils: s.priceFils,
+      priceFils: prices.get(s.id) ?? s.priceFils,
+      priceOnJob: s.priceOnJob,
       warrantyMonths: s.warrantyMonths,
     })),
   );
@@ -309,16 +321,22 @@ export async function addJobItem(_: ActionState, formData: FormData): Promise<Ac
   const db = await getDb();
   const { job, invoice } = await loadJob(db, jobId);
   if (!pricingEditable(user, job, invoice)) return { error: t(lang).jobs.lockedInvoiced };
-  const [s] = await db.select().from(schema.services).where(eq(schema.services.id, serviceId)).limit(1);
+  const [s] = await db
+    .select()
+    .from(schema.services)
+    .where(and(eq(schema.services.id, serviceId), eq(schema.services.active, true), isNull(schema.services.deletedAt)))
+    .limit(1);
   if (!s) return { error: t(lang).jobs.chooseServices };
+  const price = s.priceOnJob ? requiredKwd(str(formData, "price")) : s.priceFils;
+  if (price === null) return { error: t(lang).jobs.enterPrice.replace("{name}", lang === "ar" ? s.nameAr : s.nameEn) };
   const [item] = await db
     .insert(schema.jobItems)
-    .values({ jobId, serviceId: s.id, nameEn: s.nameEn, nameAr: s.nameAr, priceFils: s.priceFils, warrantyMonths: s.warrantyMonths })
+    .values({ jobId, serviceId: s.id, nameEn: s.nameEn, nameAr: s.nameAr, priceFils: price, priceOnJob: s.priceOnJob, warrantyMonths: s.warrantyMonths })
     .returning();
   // Work already started: take the new service's materials now.
   if (job!.startedAt) await consumeJobItems(db, jobId, [item], user.id);
   if (invoice) await syncInvoice(db, jobId);
-  await audit("job.addService", { type: "job", id: jobId, label: job!.code }, { service: s.nameEn, priceFils: s.priceFils });
+  await audit("job.addService", { type: "job", id: jobId, label: job!.code }, { service: s.nameEn, priceFils: price });
   refresh();
   return {};
 }
@@ -404,6 +422,34 @@ export async function setJobMaterial(_: ActionState, formData: FormData): Promis
     });
     await audit("job.material", { type: "job", id: jobId, label: job.code }, { item: item.name, quantity: [use.usedMilli / 1000, qty / 1000] });
   }
+  refresh();
+  return {};
+}
+
+/** Changes the price of a service that is priced on the job (same rules as adding or removing services). */
+export async function setJobItemPrice(_: ActionState, formData: FormData): Promise<ActionState> {
+  const lang = langFrom(formData);
+  const user = await requirePermission(lang, "jobs.manage");
+  const dict = t(lang);
+  const jobId = str(formData, "jobId");
+  const itemId = str(formData, "itemId");
+  if (!UUID_RE.test(jobId) || !UUID_RE.test(itemId)) return { error: dict.common.errorGeneric };
+  const db = await getDb();
+  const { job, invoice } = await loadJob(db, jobId);
+  if (!pricingEditable(user, job, invoice)) return { error: dict.jobs.lockedInvoiced };
+  const items = await db.select().from(schema.jobItems).where(eq(schema.jobItems.jobId, jobId));
+  const line = items.find((i) => i.id === itemId);
+  if (!line || !line.priceOnJob) return { error: dict.common.errorGeneric };
+  const price = requiredKwd(str(formData, "price"));
+  if (price === null) return { error: dict.jobs.enterPrice.replace("{name}", lang === "ar" ? line.nameAr : line.nameEn) };
+  if (price === line.priceFils) return {};
+  // A lower price can't take the total below what has already been paid.
+  const subtotal = subtotalOf(items.map((i) => (i.id === itemId ? { ...i, priceFils: price } : i)));
+  const err = await overpaidError(db, lang, invoice, subtotal - jobDiscount(job!, subtotal));
+  if (err) return { error: err };
+  await db.update(schema.jobItems).set({ priceFils: price }).where(and(eq(schema.jobItems.id, itemId), eq(schema.jobItems.jobId, jobId)));
+  if (invoice) await syncInvoice(db, jobId);
+  await audit("job.price", { type: "job", id: jobId, label: job!.code }, { service: line.nameEn, priceFils: [line.priceFils, price] });
   refresh();
   return {};
 }

@@ -54,6 +54,11 @@ export function kwdToFils(input: string): number | null {
   return fils <= MAX_FILS ? fils : null;
 }
 
+/** Like kwdToFils, but an empty box is an error (null) instead of zero. */
+export function requiredKwd(input: string): number | null {
+  return input.trim() === "" ? null : kwdToFils(input.trim());
+}
+
 /** Whole numbers up to ±1,000,000; null when invalid. */
 export function intOrNull(input: string): number | null {
   if (input === "") return null;

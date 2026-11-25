@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { asc, desc, eq, ilike, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { formatMoney } from "@/i18n";
 import { first, pageContext } from "@/lib/page";
@@ -94,7 +94,11 @@ async function NewJob({ params, searchParams }: PageProps<"/[lang]/jobs/new">) {
   }
   const [vehicles, services, technicians] = await Promise.all([
     db.select().from(schema.vehicles).where(eq(schema.vehicles.customerId, customerId)).orderBy(asc(schema.vehicles.createdAt)),
-    db.select().from(schema.services).where(eq(schema.services.active, true)).orderBy(schema.services.category, schema.services.nameEn),
+    db
+      .select()
+      .from(schema.services)
+      .where(and(eq(schema.services.active, true), isNull(schema.services.deletedAt)))
+      .orderBy(schema.services.category, schema.services.nameEn),
     assignableStaff(db),
   ]);
 
@@ -148,19 +152,37 @@ async function NewJob({ params, searchParams }: PageProps<"/[lang]/jobs/new">) {
         <fieldset className="card card-pad">
           <legend className="section-title float-start mb-3 w-full">{t.jobs.services}</legend>
           <div className="clear-both grid gap-2">
-            {services.map((s) => (
-              <label key={s.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-line p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
-                <input type="checkbox" name="serviceId" value={s.id} className="size-4 accent-brand-600" />
-                <span className="min-w-0 flex-1 text-sm">
-                  <span className="block font-medium">{lang === "ar" ? s.nameAr : s.nameEn}</span>
-                  <span className="block text-xs text-muted">
-                    {t.services.categories[s.category]} ·{" "}
-                    {s.warrantyMonths > 0 ? `${s.warrantyMonths} ${t.common.months}` : t.services.noWarranty}
-                  </span>
-                </span>
-                <span className="num text-sm font-medium">{formatMoney(s.priceFils, lang)}</span>
-              </label>
-            ))}
+            {services.map((s) => {
+              const sName = lang === "ar" ? s.nameAr : s.nameEn;
+              return (
+                <div key={s.id} className="group rounded-lg border border-line has-[input[name=serviceId]:checked]:border-brand-500 has-[input[name=serviceId]:checked]:bg-brand-50">
+                  <label className="flex cursor-pointer items-center gap-3 p-3">
+                    <input type="checkbox" name="serviceId" value={s.id} className="size-4 accent-brand-600" />
+                    <span className="min-w-0 flex-1 text-sm">
+                      <span className="block font-medium">{sName}</span>
+                      <span className="block text-xs text-muted">
+                        {t.services.categories[s.category]} ·{" "}
+                        {s.warrantyMonths > 0 ? `${s.warrantyMonths} ${t.common.months}` : t.services.noWarranty}
+                      </span>
+                    </span>
+                    {s.priceOnJob ? (
+                      <span className="text-xs text-muted">{t.services.priceOnJobShort}</span>
+                    ) : (
+                      <span className="num text-sm font-medium">{formatMoney(s.priceFils, lang)}</span>
+                    )}
+                  </label>
+                  {/* Services without a fixed price ask for this job's price once ticked. */}
+                  {s.priceOnJob && (
+                    <div className="hidden px-3 pb-3 group-has-[input[name=serviceId]:checked]:block">
+                      <label htmlFor={`price-${s.id}`} className="label">
+                        {t.jobs.priceFor.replace("{name}", sName)}
+                      </label>
+                      <input id={`price-${s.id}`} name={`price_${s.id}`} inputMode="decimal" dir="ltr" placeholder="0.000" className="input max-w-40" />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </fieldset>
 
