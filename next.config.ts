@@ -50,7 +50,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "@sparticuz/chromium", "puppeteer-core", "exceljs"],
   // The PDF export reads Chrome's compressed binary and the Arabic fonts from disk at run time.
   outputFileTracingIncludes: {
-    "/[lang]/finance/export/[report]": ["./node_modules/@sparticuz/chromium/bin/**", "./node_modules/@fontsource-variable/readex-pro/files/readex-pro-{arabic,latin}-wght-normal.woff2"],
+    // Keys are picomatch globs matched against the route path.
+    "/*/finance/export/*": ["./node_modules/@sparticuz/chromium/bin/**", "./node_modules/@fontsource-variable/readex-pro/files/readex-pro-{arabic,latin}-wght-normal.woff2"],
   },
   turbopack: {
     rules: {
