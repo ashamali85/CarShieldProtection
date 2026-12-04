@@ -14,6 +14,7 @@ import { PeriodPicker } from "@/components/finance/period-picker";
 import { ExpenseForm } from "@/components/finance/expense-form";
 import { ShareBars } from "@/components/finance/month-chart";
 import { RowDelete } from "@/components/finance/row-delete";
+import { ExportButtons } from "@/components/finance/export-buttons";
 import { can } from "@/lib/auth";
 
 export default function ExpensesPage(props: PageProps<"/[lang]/finance/expenses">) {
@@ -55,7 +56,10 @@ async function Expenses({ params, searchParams }: PageProps<"/[lang]/finance/exp
 
   return (
     <>
-      <PageHeader title={`${X.title} · ${periodTitle(period, lang)}`} />
+      <PageHeader
+        title={`${X.title} · ${periodTitle(period, lang)}`}
+        actions={<ExportButtons href={`/${lang}/finance/export/expenses${periodQuery(period)}${UUID_RE.test(cat) ? `&cat=${cat}` : ""}`} t={t} />}
+      />
       <PeriodPicker lang={lang} {...period} years={years} labels={periodLabels(t)} />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="grid min-w-0 content-start gap-6 lg:col-span-2 [&>*]:min-w-0">

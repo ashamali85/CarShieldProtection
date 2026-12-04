@@ -40,3 +40,38 @@ export function pnlLines(cur: MonthFigures, prev: MonthFigures, report: FinanceR
   return lines;
 }
 
+
+/** The cash flow statement as lines, this period vs the previous one (null = before cash was tracked). */
+export function cashflowLines(cur: FinanceReport | null, prev: FinanceReport | null, opening: number, prevOpening: number, t: Dictionary): Line[] {
+  const C = t.finance.cashflow;
+  const c = cur?.total.cash;
+  const p = prev?.total.cash;
+  const z = 0;
+  const methods = (["cash", "knet", "card", "transfer"] as const).filter((m) => c?.fromCustomers[m] || p?.fromCustomers[m]);
+
+  return [
+    { label: C.opening, value: opening, previous: prevOpening, kind: "total" },
+    { label: C.operating, value: 0, kind: "section" },
+    ...methods.map((m): Line => ({ label: `${C.fromCustomers} · ${t.invoices.methods[m]}`, value: c?.fromCustomers[m] ?? z, previous: p?.fromCustomers[m] ?? z, level: 1 })),
+    ...(methods.length === 0 ? [{ label: C.fromCustomers, value: 0, previous: 0, level: 1 } as Line] : []),
+    ...(c?.otherIncome || p?.otherIncome ? [{ label: C.otherIncome, value: c?.otherIncome ?? z, previous: p?.otherIncome ?? z, level: 1 } as Line] : []),
+    { label: C.paidExpenses, value: c?.expenses ?? z, previous: p?.expenses ?? z, level: 1, negative: true, costLike: true },
+    { label: C.paidSuppliers, value: c?.suppliers ?? z, previous: p?.suppliers ?? z, level: 1, negative: true, costLike: true },
+    { label: C.paidSalaries, value: c?.salaries ?? z, previous: p?.salaries ?? z, level: 1, negative: true, costLike: true },
+    ...(c?.pifss || p?.pifss ? [{ label: C.paidPifss, value: c?.pifss ?? z, previous: p?.pifss ?? z, level: 1, negative: true, costLike: true } as Line] : []),
+    { label: C.netOperating, value: c?.operating ?? z, previous: p?.operating ?? z, kind: "total" },
+    { label: C.investing, value: 0, kind: "section" },
+    { label: C.equipment, value: c?.equipment ?? z, previous: p?.equipment ?? z, level: 1, negative: true, costLike: true },
+    ...(c?.depositsOut || p?.depositsOut ? [{ label: C.depositsOut, value: c?.depositsOut ?? z, previous: p?.depositsOut ?? z, level: 1, negative: true, costLike: true } as Line] : []),
+    ...(c?.depositsIn || p?.depositsIn ? [{ label: C.depositsIn, value: c?.depositsIn ?? z, previous: p?.depositsIn ?? z, level: 1 } as Line] : []),
+    { label: C.netInvesting, value: c?.investing ?? z, previous: p?.investing ?? z, kind: "total" },
+    { label: C.financing, value: 0, kind: "section" },
+    { label: C.capitalIn, value: c?.capitalIn ?? z, previous: p?.capitalIn ?? z, level: 1 },
+    { label: C.loansIn, value: c?.loansIn ?? z, previous: p?.loansIn ?? z, level: 1 },
+    { label: C.drawings, value: c?.drawings ?? z, previous: p?.drawings ?? z, level: 1, negative: true, costLike: true },
+    { label: C.loansOut, value: c?.loansOut ?? z, previous: p?.loansOut ?? z, level: 1, negative: true, costLike: true },
+    { label: C.netFinancing, value: c?.financing ?? z, previous: p?.financing ?? z, kind: "total" },
+    { label: C.netChange, value: c?.net ?? z, previous: p?.net ?? z, kind: "total" },
+    { label: C.closing, value: opening + (c?.net ?? 0), previous: prevOpening + (p?.net ?? 0), kind: "grand" },
+  ];
+}

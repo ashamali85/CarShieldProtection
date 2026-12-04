@@ -790,6 +790,16 @@ const en = {
     },
   },
   finance: {
+    export: {
+      label: "Export",
+      excel: "Excel",
+      pdf: "PDF",
+      excelTitle: "Download as an Excel file",
+      pdfTitle: "Download as a PDF file",
+      item: "Item",
+      share: "Share",
+      generated: "Generated {date} by {name} · Bee Protection",
+    },
     title: "Finance",
     tabs: { dashboard: "Dashboard", pnl: "Profit & loss", cashflow: "Cash flow", expenses: "Expenses", money: "Other money in/out", contracts: "Recurring costs", settings: "Settings" },
     period: {
@@ -1101,6 +1111,7 @@ const en = {
       "cash.create": "Recorded money in/out",
       "cash.delete": "Deleted money in/out entry",
       "finance.settings": "Changed opening cash",
+      "finance.export": "Exported a finance report",
       "finance.category": "Saved expense category",
       "contract.create": "Added recurring cost",
       "contract.update": "Edited recurring cost",
@@ -1133,6 +1144,8 @@ const en = {
       changed: "Changed",
     },
     fields: {
+      "report": "Report",
+      "format": "Format",
       "nameEn": "Name (English)",
       "nameAr": "Name (Arabic)",
       "discountFils": "Discount",

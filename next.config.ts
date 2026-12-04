@@ -46,7 +46,12 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   // PGlite (local development database) loads its WebAssembly from disk.
-  serverExternalPackages: ["@electric-sql/pglite"],
+  // Chrome (for PDF exports) and exceljs run as plain Node packages, not bundled.
+  serverExternalPackages: ["@electric-sql/pglite", "@sparticuz/chromium", "puppeteer-core", "exceljs"],
+  // The PDF export reads Chrome's compressed binary and the Arabic fonts from disk at run time.
+  outputFileTracingIncludes: {
+    "/[lang]/finance/export/[report]": ["./node_modules/@sparticuz/chromium/bin/**", "./node_modules/@fontsource-variable/readex-pro/files/readex-pro-{arabic,latin}-wght-normal.woff2"],
+  },
   turbopack: {
     rules: {
       "*.css": {

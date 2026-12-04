@@ -792,6 +792,16 @@ const ar: Dictionary = {
     },
   },
   finance: {
+    export: {
+      label: "تصدير",
+      excel: "Excel",
+      pdf: "PDF",
+      excelTitle: "تنزيل كملف Excel",
+      pdfTitle: "تنزيل كملف PDF",
+      item: "البند",
+      share: "النسبة",
+      generated: "أُنشئ في {date} بواسطة {name} · بي بروتكشن",
+    },
     title: "المالية",
     tabs: { dashboard: "لوحة المؤشرات", pnl: "الأرباح والخسائر", cashflow: "التدفق النقدي", expenses: "المصروفات", money: "مقبوضات ومدفوعات أخرى", contracts: "التكاليف الدورية", settings: "الإعدادات" },
     period: {
@@ -1103,6 +1113,7 @@ const ar: Dictionary = {
       "cash.create": "سجّل حركة نقدية",
       "cash.delete": "حذف حركة نقدية",
       "finance.settings": "غيّر الرصيد الافتتاحي",
+      "finance.export": "صدّر تقريرًا ماليًا",
       "finance.category": "حفظ فئة مصروفات",
       "contract.create": "أضاف تكلفة متكررة",
       "contract.update": "عدّل تكلفة متكررة",
@@ -1135,6 +1146,8 @@ const ar: Dictionary = {
       changed: "تغيّر",
     },
     fields: {
+      "report": "التقرير",
+      "format": "الصيغة",
       "nameEn": "الاسم (إنجليزي)",
       "nameAr": "الاسم (عربي)",
       "discountFils": "الخصم",

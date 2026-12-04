@@ -4,12 +4,14 @@ import { formatDate, formatMoney } from "@/i18n";
 import { pageContext } from "@/lib/page";
 import { todayKuwait } from "@/lib/dates";
 import { cashAt, financeReport, getFinanceSettings } from "@/lib/finance";
-import { parsePeriod, previousPeriod } from "@/lib/period";
+import { parsePeriod, periodQuery, previousPeriod } from "@/lib/period";
 import { periodLabels, periodTitle, pickerYears } from "@/lib/finance-ui";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { PrintButton } from "@/components/print-button";
+import { ExportButtons } from "@/components/finance/export-buttons";
 import { PeriodPicker } from "@/components/finance/period-picker";
-import { Statement, type Line } from "@/components/finance/statement";
+import { Statement } from "@/components/finance/statement";
+import { cashflowLines } from "@/lib/finance-lines";
 import { monthLabel } from "@/components/hr/ui";
 
 export default function CashflowPage(props: PageProps<"/[lang]/finance/cashflow">) {
@@ -40,40 +42,16 @@ async function Cashflow({ params, searchParams }: PageProps<"/[lang]/finance/cas
     pickerYears(db, +today.slice(0, 4)),
   ]);
   const money = (f: number) => formatMoney(Math.round(f), lang);
-  const c = cur?.total.cash;
-  const p = prev?.total.cash;
-  const z = 0;
-  const methods = (["cash", "knet", "card", "transfer"] as const).filter((m) => c?.fromCustomers[m] || p?.fromCustomers[m]);
-
-  const lines: Line[] = [
-    { label: C.opening, value: opening, previous: prevOpening, kind: "total" },
-    { label: C.operating, value: 0, kind: "section" },
-    ...methods.map((m): Line => ({ label: `${C.fromCustomers} · ${t.invoices.methods[m]}`, value: c?.fromCustomers[m] ?? z, previous: p?.fromCustomers[m] ?? z, level: 1 })),
-    ...(methods.length === 0 ? [{ label: C.fromCustomers, value: 0, previous: 0, level: 1 } as Line] : []),
-    ...(c?.otherIncome || p?.otherIncome ? [{ label: C.otherIncome, value: c?.otherIncome ?? z, previous: p?.otherIncome ?? z, level: 1 } as Line] : []),
-    { label: C.paidExpenses, value: c?.expenses ?? z, previous: p?.expenses ?? z, level: 1, negative: true, costLike: true },
-    { label: C.paidSuppliers, value: c?.suppliers ?? z, previous: p?.suppliers ?? z, level: 1, negative: true, costLike: true },
-    { label: C.paidSalaries, value: c?.salaries ?? z, previous: p?.salaries ?? z, level: 1, negative: true, costLike: true },
-    ...(c?.pifss || p?.pifss ? [{ label: C.paidPifss, value: c?.pifss ?? z, previous: p?.pifss ?? z, level: 1, negative: true, costLike: true } as Line] : []),
-    { label: C.netOperating, value: c?.operating ?? z, previous: p?.operating ?? z, kind: "total" },
-    { label: C.investing, value: 0, kind: "section" },
-    { label: C.equipment, value: c?.equipment ?? z, previous: p?.equipment ?? z, level: 1, negative: true, costLike: true },
-    ...(c?.depositsOut || p?.depositsOut ? [{ label: C.depositsOut, value: c?.depositsOut ?? z, previous: p?.depositsOut ?? z, level: 1, negative: true, costLike: true } as Line] : []),
-    ...(c?.depositsIn || p?.depositsIn ? [{ label: C.depositsIn, value: c?.depositsIn ?? z, previous: p?.depositsIn ?? z, level: 1 } as Line] : []),
-    { label: C.netInvesting, value: c?.investing ?? z, previous: p?.investing ?? z, kind: "total" },
-    { label: C.financing, value: 0, kind: "section" },
-    { label: C.capitalIn, value: c?.capitalIn ?? z, previous: p?.capitalIn ?? z, level: 1 },
-    { label: C.loansIn, value: c?.loansIn ?? z, previous: p?.loansIn ?? z, level: 1 },
-    { label: C.drawings, value: c?.drawings ?? z, previous: p?.drawings ?? z, level: 1, negative: true, costLike: true },
-    { label: C.loansOut, value: c?.loansOut ?? z, previous: p?.loansOut ?? z, level: 1, negative: true, costLike: true },
-    { label: C.netFinancing, value: c?.financing ?? z, previous: p?.financing ?? z, kind: "total" },
-    { label: C.netChange, value: c?.net ?? z, previous: p?.net ?? z, kind: "total" },
-    { label: C.closing, value: opening + (c?.net ?? 0), previous: prevOpening + (p?.net ?? 0), kind: "grand" },
-  ];
+  const lines = cashflowLines(cur, prev, opening, prevOpening, t);
 
   return (
     <>
-      <PageHeader title={`${C.title} · ${periodTitle(period, lang)}`} subtitle={C.subtitle} actions={<PrintButton label={t.common.print} />} />
+      <PageHeader title={`${C.title} · ${periodTitle(period, lang)}`} subtitle={C.subtitle} actions={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <ExportButtons href={`/${lang}/finance/export/cashflow${periodQuery(period)}`} t={t} />
+            <PrintButton label={t.common.print} />
+          </div>
+        } />
       <PeriodPicker lang={lang} {...period} years={years} labels={periodLabels(t)} />
       {period.from < settings.openingDate && (
         <p role="note" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">

@@ -4,10 +4,11 @@ import { formatMoney } from "@/i18n";
 import { pageContext } from "@/lib/page";
 import { todayKuwait } from "@/lib/dates";
 import { financeReport } from "@/lib/finance";
-import { parsePeriod, previousPeriod } from "@/lib/period";
+import { parsePeriod, periodQuery, previousPeriod } from "@/lib/period";
 import { periodLabels, periodTitle, pickerYears } from "@/lib/finance-ui";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { PrintButton } from "@/components/print-button";
+import { ExportButtons } from "@/components/finance/export-buttons";
 import { PeriodPicker } from "@/components/finance/period-picker";
 import { Statement } from "@/components/finance/statement";
 import { pnlLines } from "@/lib/finance-lines";
@@ -36,7 +37,12 @@ async function Pnl({ params, searchParams }: PageProps<"/[lang]/finance/pnl">) {
 
   return (
     <>
-      <PageHeader title={`${P.title} · ${periodTitle(period, lang)}`} subtitle={P.subtitle} actions={<PrintButton label={t.common.print} />} />
+      <PageHeader title={`${P.title} · ${periodTitle(period, lang)}`} subtitle={P.subtitle} actions={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <ExportButtons href={`/${lang}/finance/export/pnl${periodQuery(period)}`} t={t} />
+            <PrintButton label={t.common.print} />
+          </div>
+        } />
       <PeriodPicker lang={lang} {...period} years={years} labels={periodLabels(t)} />
       {report.uncostedItems > 0 && (
         <p role="note" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
