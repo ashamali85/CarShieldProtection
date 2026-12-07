@@ -86,8 +86,9 @@ export async function refreshTrainingCopy({ anonymize }: { anonymize: boolean })
     do $$ declare r record; begin
       for r in select table_name, column_name from information_schema.columns
                where table_schema = 'public' and column_default like 'nextval(%' loop
-        execute format('select setval(pg_get_serial_sequence(%L, %L), coalesce((select max(%I) from %I), 0) + 1, false)',
-                       r.table_name, r.column_name, r.column_name, r.table_name);
+        -- Never below the sequence's own minimum (employee numbers start at 101).
+        execute format('select setval(pg_get_serial_sequence(%L, %L), greatest(coalesce((select max(%I) from %I), 0) + 1, (select seqmin from pg_sequence where seqrelid = pg_get_serial_sequence(%L, %L)::regclass)), false)',
+                       r.table_name, r.column_name, r.column_name, r.table_name, r.table_name, r.column_name);
       end loop;
     end $$`);
 

@@ -27,6 +27,7 @@ export const serviceCategory = pgEnum("service_category", [
   "ceramic",
   "tint",
   "detailing",
+  "full_package",
   "other",
 ]);
 
@@ -486,7 +487,8 @@ export const employees = pgTable(
     /** Salary registered with PIFSS; null = basic + fixed allowances. */
     pifssSalaryFils: integer("pifss_salary_fils"),
     /** Annual-leave days carried in when the employee was added (for existing staff). */
-    leaveOpeningDays: integer("leave_opening_days").notNull().default(0),
+    /** Null: annual leave counts from the hire date. A number: the balance on the day the employee was added, counting on from then. */
+    leaveOpeningDays: integer("leave_opening_days"),
     bankName: text("bank_name"),
     iban: text("iban"),
     status: employeeStatus("status").notNull().default("active"),

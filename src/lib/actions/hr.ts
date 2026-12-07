@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { getDb, schema } from "@/db";
@@ -62,7 +62,10 @@ export async function saveEmployee(_: ActionState, fd: FormData): Promise<Action
   const hireDate = str(fd, "hireDate");
   if (!fullName || !nationality || !jobTitle || !isDate(hireDate) || !basic) return { error: e.invalid };
 
-  const opening = Number(str(fd, "leaveOpeningDays") || "0");
+  // Leave counts from the hire date unless an opening balance is chosen (then it's required).
+  const useOpening = str(fd, "leaveFrom") === "opening";
+  const opening = Number(str(fd, "leaveOpeningDays"));
+  if (useOpening && (str(fd, "leaveOpeningDays") === "" || !Number.isFinite(opening) || opening < 0)) return { error: e.invalidOpening };
   const iban = optStr(fd, "iban")?.replace(/\s+/g, "").toUpperCase() ?? null;
   if (iban && !validIban(iban)) return { error: e.ibanInvalid };
   const userId = str(fd, "userId");
@@ -90,7 +93,7 @@ export async function saveEmployee(_: ActionState, fd: FormData): Promise<Action
     transportAllowanceFils: transport!,
     otherAllowanceFils: other!,
     pifssSalaryFils: pifssSalary,
-    leaveOpeningDays: Number.isFinite(opening) && opening > 0 ? Math.min(Math.round(opening), 1000) : 0,
+    leaveOpeningDays: useOpening ? Math.min(Math.round(opening), 1000) : null,
     bankName: optStr(fd, "bankName"),
     iban,
     userId: UUID_RE.test(userId) ? userId : null,
@@ -109,7 +112,18 @@ export async function saveEmployee(_: ActionState, fd: FormData): Promise<Action
     await audit("employee.update", { type: "employee", id, label: fullName }, diff);
     redirect(`/${lang}/hr/employees/${id}`);
   }
-  const [row] = await db.insert(schema.employees).values(values).returning({ id: schema.employees.id });
+  // Employee numbers run 101, 102, 103… with no gaps: the next one after the highest so far.
+  // (A database sequence can skip numbers after a restart, so it isn't used for this.)
+  let row: { id: string } | undefined;
+  for (let attempt = 0; attempt < 3 && !row; attempt++) {
+    const [{ next }] = await db.select({ next: sql<number>`greatest(coalesce(max(${schema.employees.code}), 100) + 1, 101)` }).from(schema.employees);
+    [row] = await db
+      .insert(schema.employees)
+      .values({ ...values, code: Number(next) })
+      .onConflictDoNothing({ target: schema.employees.code })
+      .returning({ id: schema.employees.id });
+  }
+  if (!row) return { error: e.invalid };
   await audit("employee.create", { type: "employee", id: row.id, label: fullName }, { jobTitle, hireDate, basicSalaryFils: basic! });
   redirect(`/${lang}/hr/employees/${row.id}`);
 }

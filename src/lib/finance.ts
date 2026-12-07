@@ -7,7 +7,7 @@ import { addDaysIso, daysInMonth, overlapDays } from "@/lib/hr";
 import { accrueByMonth, dueSoFar, prepaidPortion, rateSegments, spreadByMonth } from "@/lib/accrual";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
-type ServiceCategory = "ppf" | "ceramic" | "tint" | "detailing" | "other";
+import { SERVICE_CATEGORIES, type ServiceCategory } from "@/lib/service-categories";
 
 /** Kuwait is UTC+3 all year: the Kuwait calendar date of an instant. */
 export const kuwaitDate = (d: Date) => new Date(d.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
@@ -57,7 +57,7 @@ export type MonthFigures = {
 
 function emptyMonth(): MonthFigures {
   return {
-    revenueByCategory: { ppf: 0, ceramic: 0, tint: 0, detailing: 0, other: 0 },
+    revenueByCategory: Object.fromEntries(SERVICE_CATEGORIES.map((k) => [k, 0])) as Record<ServiceCategory, number>,
     discounts: 0,
     netRevenue: 0,
     materials: 0,

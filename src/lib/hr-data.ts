@@ -38,10 +38,11 @@ export async function getHrSettings(db?: Db): Promise<HrSettings> {
 }
 
 /**
- * Annual leave is earned from the hire date, or from the day the employee was added to the
- * system if that is later — earlier leave is covered by the opening balance entered then.
+ * Annual leave is earned from the hire date. When an opening balance was entered instead, it
+ * covers everything up to the day the employee was added, and leave is earned from that day on.
  */
 export function accrualStart(emp: Employee): string {
+  if (emp.leaveOpeningDays == null) return emp.hireDate;
   const added = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuwait" }).format(emp.createdAt);
   return added > emp.hireDate ? added : emp.hireDate;
 }
@@ -139,7 +140,7 @@ export async function leaveBalances(db: Db, emp: Employee, asOf = todayKuwait())
       const mine = approved.filter((a) => a.typeId === t.id);
       const eligible = months >= t.minServiceMonths;
       if (t.period === "accrual") {
-        const earned = annualLeaveEarned(t.allowanceDays ?? 0, accrualStart(emp), asOf, emp.leaveOpeningDays);
+        const earned = annualLeaveEarned(t.allowanceDays ?? 0, accrualStart(emp), asOf, emp.leaveOpeningDays ?? 0);
         const used = mine.reduce((a, r) => a + r.days, 0);
         return { type: t, allowance: earned, used, available: Math.round((earned - used) * 10) / 10, eligible };
       }
@@ -186,7 +187,7 @@ export async function evaluateLeave(
   if (await touchesLockedPayroll(db, start, end)) return { ok: false, error: "locked" };
 
   if (type.period === "accrual" && opts.checkBalance !== false) {
-    const earned = annualLeaveEarned(type.allowanceDays ?? 0, accrualStart(emp), start, emp.leaveOpeningDays);
+    const earned = annualLeaveEarned(type.allowanceDays ?? 0, accrualStart(emp), start, emp.leaveOpeningDays ?? 0);
     const used = await usedInPeriod(db, emp.id, type, start, opts.excludeId);
     const available = Math.floor(earned - used);
     if (days > available) return { ok: false, error: "balance", n: Math.max(0, available) };

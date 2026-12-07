@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { SERVICE_CATEGORIES } from "@/lib/service-categories";
 import Link from "next/link";
 import { getDb } from "@/db";
 import { formatMoney } from "@/i18n";
@@ -76,7 +77,7 @@ async function Dashboard({ params, searchParams }: PageProps<"/[lang]/finance">)
     ...Object.entries(c.opexByCategory).map(([code, v]) => ({ label: catName(code), value: v })),
     { label: t.finance.pnl.stockLoss, value: c.stockLoss },
   ];
-  const revenueMix = (["ppf", "ceramic", "tint", "detailing", "other"] as const).map((k) => ({ label: t.services.categories[k], value: c.revenueByCategory[k] }));
+  const revenueMix = SERVICE_CATEGORIES.map((k) => ({ label: t.services.categories[k], value: c.revenueByCategory[k] }));
   const short = (key: string) =>
     new Intl.DateTimeFormat(lang === "ar" ? "ar-KW-u-nu-latn" : "en-GB", { month: "short", timeZone: "UTC" }).format(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, 1));
 

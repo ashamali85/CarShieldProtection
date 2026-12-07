@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { nationalityLabel } from "@/lib/nationalities";
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -126,7 +127,7 @@ async function Employee({ params }: PageProps<"/[lang]/hr/employees/[id]">) {
           <section className="card card-pad">
             <DefinitionList
               items={[
-                { label: E.nationality, value: <>{emp.nationality}{emp.isKuwaiti && <span className="badge ms-2 bg-brand-50 text-brand-700">PIFSS</span>}</> },
+                { label: E.nationality, value: <>{nationalityLabel(emp.nationality, lang)}{emp.isKuwaiti && <span className="badge ms-2 bg-brand-50 text-brand-700">PIFSS</span>}</> },
                 { label: E.gender, value: E.genders[emp.gender] },
                 { label: E.hireDate, value: <span className="num">{formatDate(emp.hireDate, lang)}</span> },
                 { label: E.serviceLength, value: <span className="num">{service}</span> },

@@ -12,9 +12,10 @@ import type { ActionState } from "@/components/forms";
 import type { ServiceCategory } from "@/db/schema";
 import { canGrant, legacyRole, safeToChange } from "@/lib/roles";
 import { audit, changes } from "@/lib/audit";
+import { SERVICE_CATEGORIES } from "@/lib/service-categories";
 import { intOrNull, langFrom, requiredKwd, password, passwordProblem, str, t, UUID_RE } from "./helpers";
 
-const CATEGORIES: ServiceCategory[] = ["ppf", "ceramic", "tint", "detailing", "other"];
+const CATEGORIES: readonly ServiceCategory[] = SERVICE_CATEGORIES;
 
 export async function saveService(_: ActionState, formData: FormData): Promise<ActionState> {
   const lang = langFrom(formData);

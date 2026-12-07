@@ -2,6 +2,7 @@ import type { Dictionary, Locale } from "@/i18n";
 import type { Employee } from "@/db/schema";
 import { saveEmployee } from "@/lib/actions/hr";
 import { ActionForm, Field, SubmitButton } from "@/components/forms";
+import { nationalityOptions } from "@/lib/nationalities";
 
 const kwd = (fils: number | null | undefined) => (fils == null ? "" : (fils / 1000).toFixed(3));
 
@@ -62,7 +63,21 @@ export function EmployeeForm({
             { value: "female", label: E.genders.female },
           ]}
         />
-        <Field label={E.nationality} name="nationality" required autoComplete="off" defaultValue={e?.nationality} />
+        <div>
+          <label htmlFor="f-nationality" className="label">
+            {E.nationality}
+          </label>
+          <select id="f-nationality" name="nationality" required defaultValue={e?.nationality ?? ""} className="input">
+            <option value="" disabled>
+              {E.chooseNationality}
+            </option>
+            {nationalityOptions(lang, e?.nationality).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <label className="flex items-start gap-2 text-sm sm:col-span-2">
           <input type="checkbox" name="isKuwaiti" defaultChecked={e?.isKuwaiti} className="mt-0.5 size-4 accent-brand-600" />
           {E.isKuwaiti}
@@ -108,15 +123,29 @@ export function EmployeeForm({
         <Field label={E.transport} name="transport" inputMode="decimal" dir="ltr" placeholder="0.000" defaultValue={kwd(e?.transportAllowanceFils)} optionalLabel={opt} />
         <Field label={E.otherAllowance} name="otherAllowance" inputMode="decimal" dir="ltr" placeholder="0.000" defaultValue={kwd(e?.otherAllowanceFils)} optionalLabel={opt} />
         <Field label={E.pifssSalary} name="pifssSalary" inputMode="decimal" dir="ltr" placeholder="0.000" defaultValue={kwd(e?.pifssSalaryFils)} hint={E.pifssSalaryHint} optionalLabel={opt} />
-        <Field
-          label={E.leaveOpening}
-          name="leaveOpeningDays"
-          type="number"
-          inputMode="numeric"
-          dir="ltr"
-          defaultValue={e?.leaveOpeningDays ?? 0}
-          hint={E.leaveOpeningHint}
-        />
+        {/* Annual leave counts from the hire date unless an opening balance is entered instead. */}
+        <fieldset className="group sm:col-span-2">
+          <legend className="label">{E.leaveStart}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
+              <input type="radio" name="leaveFrom" value="hire" defaultChecked={e?.leaveOpeningDays == null} className="mt-0.5 accent-brand-600" />
+              <span className="text-sm">
+                <span className="block font-medium">{E.leaveFromHire}</span>
+                <span className="block text-xs text-muted">{E.leaveFromHireHint}</span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
+              <input type="radio" name="leaveFrom" value="opening" id="leave-opening" defaultChecked={e?.leaveOpeningDays != null} className="mt-0.5 accent-brand-600" />
+              <span className="text-sm">
+                <span className="block font-medium">{E.leaveUseOpening}</span>
+                <span className="block text-xs text-muted">{E.leaveUseOpeningHint}</span>
+              </span>
+            </label>
+          </div>
+          <div className="mt-3 hidden max-w-xs group-has-[#leave-opening:checked]:block">
+            <Field label={E.leaveOpening} name="leaveOpeningDays" type="number" inputMode="numeric" step="1" min="0" dir="ltr" defaultValue={e?.leaveOpeningDays ?? ""} />
+          </div>
+        </fieldset>
       </Section>
 
       <Section id="sec-documents" title={E.sections.documents}>

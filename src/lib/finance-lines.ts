@@ -1,4 +1,5 @@
 import type { Dictionary, Locale } from "@/i18n";
+import { SERVICE_CATEGORIES } from "@/lib/service-categories";
 import type { FinanceReport, MonthFigures } from "@/lib/finance";
 import type { Line } from "@/components/finance/statement";
 
@@ -7,7 +8,7 @@ export const pct = (part: number, whole: number) => (whole ? `${((part / whole) 
 /** The P&L as statement lines, current vs previous. */
 export function pnlLines(cur: MonthFigures, prev: MonthFigures, report: FinanceReport, t: Dictionary, lang: Locale): Line[] {
   const P = t.finance.pnl;
-  const cats = ["ppf", "ceramic", "tint", "detailing", "other"] as const;
+  const cats = SERVICE_CATEGORIES;
   const opexCodes = [...new Set([...Object.keys(cur.opexByCategory), ...Object.keys(prev.opexByCategory)])];
   const catName = (code: string) => {
     const c = report.categories.find((x) => x.code === code);

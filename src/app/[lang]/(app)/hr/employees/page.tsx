@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { nationalityLabel } from "@/lib/nationalities";
 import Link from "next/link";
 import { and, asc, eq, ilike, or } from "drizzle-orm";
 import { getDb, schema } from "@/db";
@@ -130,7 +131,7 @@ async function Employees({ params, searchParams }: PageProps<"/[lang]/hr/employe
                       {e.department && <span className="block text-xs text-muted">{e.department}</span>}
                     </td>
                     <td>
-                      {e.nationality}
+                      {nationalityLabel(e.nationality, lang)}
                       {e.isKuwaiti && <span className="badge ms-1.5 bg-brand-50 text-brand-700">PIFSS</span>}
                     </td>
                     <td className="num whitespace-nowrap">{formatDate(e.hireDate, lang)}</td>

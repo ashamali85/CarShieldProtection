@@ -1,9 +1,10 @@
 import type { Dictionary, Locale } from "@/i18n";
-import type { Service, ServiceCategory } from "@/db/schema";
+import { SERVICE_CATEGORIES } from "@/lib/service-categories";
+import type { Service } from "@/db/schema";
 import { saveService } from "@/lib/actions/admin";
 import { ActionForm, Field, SubmitButton } from "./forms";
 
-const CATEGORIES: ServiceCategory[] = ["ppf", "ceramic", "tint", "detailing", "other"];
+const CATEGORIES = SERVICE_CATEGORIES;
 
 export function ServiceForm({ lang, t, service }: { lang: Locale; t: Dictionary; service?: Service }) {
   return (
