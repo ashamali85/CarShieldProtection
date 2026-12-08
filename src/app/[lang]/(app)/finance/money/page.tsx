@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import { Suspense } from "react";
 import { and, desc, gte, lte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
@@ -131,7 +132,7 @@ async function Money({ params, searchParams }: PageProps<"/[lang]/finance/money"
                   {t.finance.expenses.method}
                 </label>
                 <select id="f-method" name="method" className="input" defaultValue="transfer">
-                  {(["cash", "knet", "card", "transfer"] as const).map((m) => (
+                  {PAYMENT_METHODS.map((m) => (
                     <option key={m} value={m}>
                       {t.invoices.methods[m]}
                     </option>

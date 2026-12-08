@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import type { Dictionary, Locale } from "@/i18n";
 import type { Expense, ExpenseCategory } from "@/db/schema";
 import { saveExpense } from "@/lib/actions/finance";
@@ -54,7 +55,7 @@ export function ExpenseForm({
             {X.method}
           </label>
           <select id="f-method" name="method" defaultValue={e?.method ?? "cash"} className="input">
-            {(["cash", "knet", "card", "transfer"] as const).map((m) => (
+            {PAYMENT_METHODS.map((m) => (
               <option key={m} value={m}>
                 {t.invoices.methods[m]}
               </option>

@@ -1,5 +1,6 @@
 "use server";
 
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import { and, asc, count, eq, isNull, ne } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
@@ -26,7 +27,7 @@ const DATE = {
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
   },
 };
-const METHODS: PaymentMethod[] = ["cash", "knet", "card", "transfer"];
+const METHODS: readonly PaymentMethod[] = PAYMENT_METHODS;
 const KINDS: CashEntryKind[] = ["capital_in", "owner_drawing", "loan_received", "loan_repayment", "other_income", "deposit_paid", "deposit_refund"];
 const method = (fd: FormData) => METHODS.find((m) => m === str(fd, "method")) ?? null;
 const positive = (fd: FormData, k: string) => {

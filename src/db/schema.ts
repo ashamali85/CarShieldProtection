@@ -52,6 +52,10 @@ export const paymentMethod = pgEnum("payment_method", [
   "knet",
   "card",
   "transfer",
+  /** A payment link sent to the customer (e.g. a KNET/MyFatoorah link). */
+  "link",
+  /** WAMD instant payment (phone-number transfer). */
+  "wamd",
 ]);
 
 export const warrantyStatus = pgEnum("warranty_status", ["active", "void"]);

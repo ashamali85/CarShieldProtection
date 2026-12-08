@@ -1,5 +1,6 @@
 "use server";
 
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
@@ -74,7 +75,7 @@ export async function receiveStock(_: ActionState, formData: FormData): Promise<
   const total = costRaw === "" ? null : kwdToFils(costRaw);
   if (costRaw !== "" && total === null) return { error: t(lang).inventory.invalidCost };
   const method = str(formData, "paidWith");
-  const paidWith = (["cash", "knet", "card", "transfer"] as const).find((m) => m === method) ?? null;
+  const paidWith = PAYMENT_METHODS.find((m) => m === method) ?? null;
   const db = await getDb();
   const [live] = await db.select({ deletedAt: schema.inventoryItems.deletedAt }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
   if (!live || live.deletedAt) return { error: t(lang).inventory.deletedLocked };
@@ -205,7 +206,7 @@ export async function restoreInventoryItem(_: ActionState, formData: FormData): 
   return undefined;
 }
 
-const PAY_METHODS = ["cash", "knet", "card", "transfer"] as const;
+const PAY_METHODS = PAYMENT_METHODS;
 
 /** A recorded purchase or count correction, if it may still be changed (its item isn't deleted). */
 async function editableMovement(id: string) {

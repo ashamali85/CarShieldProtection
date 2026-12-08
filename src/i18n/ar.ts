@@ -297,7 +297,7 @@ const ar: Dictionary = {
     lineTotal: "المبلغ",
     overpay: "المبلغ أكبر من الرصيد المتبقي.",
     status: { unpaid: "غير مدفوعة", partial: "مدفوعة جزئيًا", paid: "مدفوعة", void: "ملغاة" },
-    methods: { cash: "نقدًا", knet: "كي نت", card: "بطاقة ائتمان", transfer: "تحويل بنكي" },
+    methods: { cash: "نقدًا", knet: "كي نت", card: "بطاقة ائتمان", transfer: "تحويل بنكي", link: "رابط دفع", wamd: "ومض" },
     thanks: "شكرًا لاختياركم بي بروتكشن.",
   },
   warranties: {

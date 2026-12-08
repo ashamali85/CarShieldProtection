@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import { Suspense } from "react";
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
@@ -218,7 +219,7 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                       {t.inventory.paidWith}
                     </label>
                     <select id="f-paidWith" name="paidWith" className="input" defaultValue="cash">
-                      {(["cash", "knet", "card", "transfer"] as const).map((m) => (
+                      {PAYMENT_METHODS.map((m) => (
                         <option key={m} value={m}>
                           {t.invoices.methods[m]}
                         </option>

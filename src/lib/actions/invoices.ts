@@ -1,5 +1,6 @@
 "use server";
 
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import { randomBytes } from "node:crypto";
 import { and, eq, ne, sql, sum } from "drizzle-orm";
 import { redirect } from "next/navigation";
@@ -56,7 +57,7 @@ export async function createInvoice(formData: FormData) {
   redirect(`/${lang}/invoices/${invoice.id}`);
 }
 
-const METHODS: PaymentMethod[] = ["cash", "knet", "card", "transfer"];
+const METHODS: readonly PaymentMethod[] = PAYMENT_METHODS;
 
 export async function recordPayment(_: ActionState, formData: FormData): Promise<ActionState> {
   const lang = langFrom(formData);

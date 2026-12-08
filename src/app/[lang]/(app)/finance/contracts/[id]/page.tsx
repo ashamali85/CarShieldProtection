@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
@@ -221,7 +222,7 @@ async function Contract({ params }: PageProps<"/[lang]/finance/contracts/[id]">)
                       {X.method}
                     </label>
                     <select id="f-method" name="method" className="input" defaultValue="transfer">
-                      {(["cash", "knet", "card", "transfer"] as const).map((m) => (
+                      {PAYMENT_METHODS.map((m) => (
                         <option key={m} value={m}>
                           {t.invoices.methods[m]}
                         </option>

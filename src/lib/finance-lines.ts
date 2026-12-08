@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import type { Dictionary, Locale } from "@/i18n";
 import { SERVICE_CATEGORIES } from "@/lib/service-categories";
 import type { FinanceReport, MonthFigures } from "@/lib/finance";
@@ -48,7 +49,7 @@ export function cashflowLines(cur: FinanceReport | null, prev: FinanceReport | n
   const c = cur?.total.cash;
   const p = prev?.total.cash;
   const z = 0;
-  const methods = (["cash", "knet", "card", "transfer"] as const).filter((m) => c?.fromCustomers[m] || p?.fromCustomers[m]);
+  const methods = PAYMENT_METHODS.filter((m) => c?.fromCustomers[m] || p?.fromCustomers[m]);
 
   return [
     { label: C.opening, value: opening, previous: prevOpening, kind: "total" },

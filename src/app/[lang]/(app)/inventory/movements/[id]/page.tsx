@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import { Suspense } from "react";
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -86,7 +87,7 @@ async function EditMovement({ params }: PageProps<"/[lang]/inventory/movements/[
                     {I.paidWith}
                   </label>
                   <select id="f-paidWith" name="paidWith" className="input" defaultValue={mv.paidWith ?? "cash"}>
-                    {(["cash", "knet", "card", "transfer"] as const).map((m) => (
+                    {PAYMENT_METHODS.map((m) => (
                       <option key={m} value={m}>
                         {t.invoices.methods[m]}
                       </option>

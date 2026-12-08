@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import "server-only";
 import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
@@ -72,7 +73,7 @@ function emptyMonth(): MonthFigures {
     otherIncome: 0,
     netProfit: 0,
     cash: {
-      fromCustomers: { cash: 0, knet: 0, card: 0, transfer: 0 },
+      fromCustomers: Object.fromEntries(PAYMENT_METHODS.map((m) => [m, 0])) as Record<PaymentMethod, number>,
       otherIncome: 0,
       expenses: 0,
       suppliers: 0,

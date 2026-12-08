@@ -295,7 +295,7 @@ const en = {
     lineTotal: "Amount",
     overpay: "The amount is more than the remaining balance.",
     status: { unpaid: "Unpaid", partial: "Partly paid", paid: "Paid", void: "Void" },
-    methods: { cash: "Cash", knet: "KNET", card: "Credit card", transfer: "Bank transfer" },
+    methods: { cash: "Cash", knet: "KNET", card: "Credit card", transfer: "Bank transfer", link: "Link payment", wamd: "WAMD" },
     thanks: "Thank you for choosing Bee Protection.",
   },
   warranties: {
