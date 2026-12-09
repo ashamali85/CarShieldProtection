@@ -7,14 +7,21 @@ import { getDb, schema } from "@/db";
 import { formatDate, formatDateTime, formatMoney, formatQty } from "@/i18n";
 import { pageContext } from "@/lib/page";
 import { UUID_RE } from "@/lib/actions/helpers";
-import { adjustStock, deleteInventoryItem, receiveStock, restoreInventoryItem } from "@/lib/actions/inventory";
+import {
+  adjustStock,
+  deleteInventoryItem,
+  receiveStock,
+  restoreInventoryItem,
+} from "@/lib/actions/inventory";
 import { RowDelete } from "@/components/finance/row-delete";
 import { ActionForm, Field, SubmitButton } from "@/components/forms";
 import { DefinitionList, PageHeader, PageSkeleton } from "@/components/ui";
 import { StockLevel } from "@/components/inventory-form";
 import { can } from "@/lib/auth";
 
-export default function InventoryItemPage(props: PageProps<"/[lang]/inventory/[id]">) {
+export default function InventoryItemPage(
+  props: PageProps<"/[lang]/inventory/[id]">,
+) {
   return (
     <Suspense fallback={<PageSkeleton />}>
       <ItemDetail {...props} />
@@ -23,14 +30,20 @@ export default function InventoryItemPage(props: PageProps<"/[lang]/inventory/[i
 }
 
 async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
-  const { lang, t, user } = await pageContext(params, { perm: "inventory.view" });
+  const { lang, t, user } = await pageContext(params, {
+    perm: "inventory.view",
+  });
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
   const canManage = can(user, "inventory.manage");
   const canEditServices = can(user, "services.manage");
   const db = await getDb();
 
-  const [item] = await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, id)).limit(1);
+  const [item] = await db
+    .select()
+    .from(schema.inventoryItems)
+    .where(eq(schema.inventoryItems.id, id))
+    .limit(1);
   if (!item) notFound();
 
   const [usedIn, history] = await Promise.all([
@@ -42,14 +55,27 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
         quantityMilli: schema.serviceMaterials.quantityMilli,
       })
       .from(schema.serviceMaterials)
-      .innerJoin(schema.services, eq(schema.serviceMaterials.serviceId, schema.services.id))
+      .innerJoin(
+        schema.services,
+        eq(schema.serviceMaterials.serviceId, schema.services.id),
+      )
       .where(eq(schema.serviceMaterials.itemId, id))
       .orderBy(schema.services.nameEn),
     db
-      .select({ m: schema.inventoryMovements, by: schema.users.name, jobCode: schema.jobs.code })
+      .select({
+        m: schema.inventoryMovements,
+        by: schema.users.name,
+        jobCode: schema.jobs.code,
+      })
       .from(schema.inventoryMovements)
-      .leftJoin(schema.users, eq(schema.inventoryMovements.userId, schema.users.id))
-      .leftJoin(schema.jobs, eq(schema.inventoryMovements.jobId, schema.jobs.id))
+      .leftJoin(
+        schema.users,
+        eq(schema.inventoryMovements.userId, schema.users.id),
+      )
+      .leftJoin(
+        schema.jobs,
+        eq(schema.inventoryMovements.jobId, schema.jobs.id),
+      )
       .where(eq(schema.inventoryMovements.itemId, id))
       .orderBy(desc(schema.inventoryMovements.createdAt))
       .limit(100),
@@ -62,7 +88,9 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
   const I = t.inventory;
   const deleteLabels = {
     delete: I.delete,
-    confirm: (item.onHandMilli !== 0 ? I.deleteWriteOff : I.deleteConfirm).replace("{name}", name).replace("{qty}", `${formatQty(item.onHandMilli, lang)} ${unit}`),
+    confirm: (item.onHandMilli !== 0 ? I.deleteWriteOff : I.deleteConfirm)
+      .replace("{name}", name)
+      .replace("{qty}", `${formatQty(item.onHandMilli, lang)} ${unit}`),
     cancel: t.common.cancel,
     saving: t.common.saving,
   };
@@ -71,26 +99,67 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
     <>
       <PageHeader
         title={name}
-        subtitle={item.sku ? <span className="num" dir="ltr">{item.sku}</span> : undefined}
+        subtitle={
+          [
+            item.brand,
+            item.model,
+            item.tintPercent != null
+              ? `${t.inventory.tintPercent.replace(/\s*\(%\)/, "")} ${item.tintPercent}%`
+              : null,
+            item.sku,
+          ].some(Boolean) ? (
+            <span className="flex flex-wrap gap-x-2">
+              {[item.brand, item.model].filter(Boolean).map((v) => (
+                <bdi key={v}>{v}</bdi>
+              ))}
+              {item.tintPercent != null && (
+                <span className="badge bg-slate-100 text-slate-700">{`${t.inventory.tintPercent.replace(/\s*\(%\)/, "")} ${item.tintPercent}%`}</span>
+              )}
+              {item.sku && (
+                <span className="num" dir="ltr">
+                  {item.sku}
+                </span>
+              )}
+            </span>
+          ) : undefined
+        }
         back={{ href: `/${lang}/inventory`, label: t.inventory.title }}
         actions={
           isAdmin && (
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <Link href={`/${lang}/inventory/${id}/edit`} className="btn-secondary">
+              <Link
+                href={`/${lang}/inventory/${id}/edit`}
+                className="btn-secondary"
+              >
                 {t.common.edit}
               </Link>
-              <RowDelete action={deleteInventoryItem} hidden={{ lang, id }} labels={deleteLabels} />
+              <RowDelete
+                action={deleteInventoryItem}
+                hidden={{ lang, id }}
+                labels={deleteLabels}
+              />
             </div>
           )
         }
       />
 
       {deleted && (
-        <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <p>{I.deletedBanner.replace("{date}", formatDate(item.deletedAt, lang))}</p>
+        <div
+          role="status"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <p>
+            {I.deletedBanner.replace(
+              "{date}",
+              formatDate(item.deletedAt, lang),
+            )}
+          </p>
           {canManage && (
             <ActionForm action={restoreInventoryItem} hidden={{ lang, id }}>
-              <SubmitButton className="btn-secondary" pendingLabel={t.common.saving}>
+              <SubmitButton
+                className="btn-secondary"
+                pendingLabel={t.common.saving}
+              >
                 {I.restore}
               </SubmitButton>
             </ActionForm>
@@ -105,28 +174,64 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
               items={[
                 {
                   label: t.inventory.onHand,
-                  value: <StockLevel onHand={item.onHandMilli} reorder={item.reorderLevelMilli} unit={item.unit} lang={lang} t={t} format={formatQty} />,
+                  value: (
+                    <StockLevel
+                      onHand={item.onHandMilli}
+                      reorder={item.reorderLevelMilli}
+                      unit={item.unit}
+                      lang={lang}
+                      t={t}
+                      format={formatQty}
+                    />
+                  ),
                 },
-                { label: t.inventory.reorderLevel, value: <span className="num">{formatQty(item.reorderLevelMilli, lang)} {unit}</span> },
-                { label: t.inventory.unit, value: t.inventory.unitNames[item.unit] },
+                {
+                  label: t.inventory.reorderLevel,
+                  value: (
+                    <span className="num">
+                      {formatQty(item.reorderLevelMilli, lang)} {unit}
+                    </span>
+                  ),
+                },
+                {
+                  label: t.inventory.unit,
+                  value: t.inventory.unitNames[item.unit],
+                },
                 {
                   label: t.inventory.unitCost.replace(/\s*\(.*\)/, ""),
-                  value: item.unitCostFils != null ? <span className="num">{formatMoney(item.unitCostFils, lang)}</span> : t.common.none,
+                  value:
+                    item.unitCostFils != null ? (
+                      <span className="num">
+                        {formatMoney(item.unitCostFils, lang)}
+                      </span>
+                    ) : (
+                      t.common.none
+                    ),
                 },
               ]}
             />
           </section>
 
           <section className="card">
-            <h2 className="section-title border-b border-line px-4 py-3 sm:px-6">{t.inventory.usedIn}</h2>
+            <h2 className="section-title border-b border-line px-4 py-3 sm:px-6">
+              {t.inventory.usedIn}
+            </h2>
             {usedIn.length === 0 ? (
-              <p className="px-4 py-4 text-sm text-muted sm:px-6">{t.inventory.notUsed}</p>
+              <p className="px-4 py-4 text-sm text-muted sm:px-6">
+                {t.inventory.notUsed}
+              </p>
             ) : (
               <ul>
                 {usedIn.map((s) => (
-                  <li key={s.serviceId} className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 text-sm last:border-b-0 sm:px-6">
+                  <li
+                    key={s.serviceId}
+                    className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 text-sm last:border-b-0 sm:px-6"
+                  >
                     {canEditServices ? (
-                      <Link href={`/${lang}/services/${s.serviceId}`} className="link">
+                      <Link
+                        href={`/${lang}/services/${s.serviceId}`}
+                        className="link"
+                      >
                         {lang === "ar" ? s.nameAr : s.nameEn}
                       </Link>
                     ) : (
@@ -142,9 +247,13 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
           </section>
 
           <section className="card">
-            <h2 className="section-title border-b border-line px-4 py-3 sm:px-6">{t.inventory.history}</h2>
+            <h2 className="section-title border-b border-line px-4 py-3 sm:px-6">
+              {t.inventory.history}
+            </h2>
             {history.length === 0 ? (
-              <p className="px-4 py-4 text-sm text-muted sm:px-6">{t.inventory.noHistory}</p>
+              <p className="px-4 py-4 text-sm text-muted sm:px-6">
+                {t.inventory.noHistory}
+              </p>
             ) : (
               <div className="table-wrap">
                 <table className="table">
@@ -154,34 +263,52 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                       <th>{t.inventory.type}</th>
                       <th className="text-end">{t.inventory.change}</th>
                       <th>{t.inventory.by}</th>
-                      {isAdmin && <th className="text-end">{t.common.actions}</th>}
+                      {isAdmin && (
+                        <th className="text-end">{t.common.actions}</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
                     {history.map(({ m, by, jobCode }) => (
                       <tr key={m.id}>
-                        <td className="whitespace-nowrap text-muted">{formatDateTime(m.createdAt, lang)}</td>
+                        <td className="whitespace-nowrap text-muted">
+                          {formatDateTime(m.createdAt, lang)}
+                        </td>
                         <td>
                           {t.inventory.reasons[m.reason]}
                           {m.jobId && jobCode != null && (
                             <>
                               {" "}
-                              <Link href={`/${lang}/jobs/${m.jobId}`} className="link num">
+                              <Link
+                                href={`/${lang}/jobs/${m.jobId}`}
+                                className="link num"
+                              >
                                 <bdi>{jobCode}</bdi>
                               </Link>
                             </>
                           )}
-                          {m.note && <span className="block text-xs text-muted">{m.note}</span>}
+                          {m.note && (
+                            <span className="block text-xs text-muted">
+                              {m.note}
+                            </span>
+                          )}
                         </td>
-                        <td className={`num text-end font-medium ${m.deltaMilli < 0 ? "text-red-700" : "text-emerald-700"}`} dir="ltr">
+                        <td
+                          className={`num text-end font-medium ${m.deltaMilli < 0 ? "text-red-700" : "text-emerald-700"}`}
+                          dir="ltr"
+                        >
                           {m.deltaMilli > 0 ? "+" : "−"}
                           {formatQty(Math.abs(m.deltaMilli), lang)}
                         </td>
                         <td className="text-muted">{by ?? t.common.none}</td>
                         {isAdmin && (
                           <td className="text-end">
-                            {(m.reason === "restock" || m.reason === "adjustment") && (
-                              <Link href={`/${lang}/inventory/movements/${m.id}`} className="btn-ghost min-h-8 px-2 text-xs">
+                            {(m.reason === "restock" ||
+                              m.reason === "adjustment") && (
+                              <Link
+                                href={`/${lang}/inventory/movements/${m.id}`}
+                                className="btn-ghost min-h-8 px-2 text-xs"
+                              >
                                 {t.common.edit}
                               </Link>
                             )}
@@ -200,9 +327,21 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
           {can(user, "inventory.receive") && !deleted && (
             <section className="card card-pad">
               <h2 className="section-title">{t.inventory.receive}</h2>
-              <p className="mb-4 text-sm text-muted">{t.inventory.receiveHint}</p>
-              <ActionForm action={receiveStock} hidden={{ lang, itemId: id }} className="space-y-4">
-                <Field label={`${t.inventory.quantity} (${unit})`} name="quantity" required inputMode="decimal" dir="ltr" />
+              <p className="mb-4 text-sm text-muted">
+                {t.inventory.receiveHint}
+              </p>
+              <ActionForm
+                action={receiveStock}
+                hidden={{ lang, itemId: id }}
+                className="space-y-4"
+              >
+                <Field
+                  label={`${t.inventory.quantity} (${unit})`}
+                  name="quantity"
+                  required
+                  inputMode="decimal"
+                  dir="ltr"
+                />
                 <Field
                   label={t.inventory.totalCost}
                   name="totalCost"
@@ -213,12 +352,21 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                   optionalLabel={t.common.optional}
                 />
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label={t.inventory.supplier} name="supplier" optionalLabel={t.common.optional} />
+                  <Field
+                    label={t.inventory.supplier}
+                    name="supplier"
+                    optionalLabel={t.common.optional}
+                  />
                   <div>
                     <label htmlFor="f-paidWith" className="label">
                       {t.inventory.paidWith}
                     </label>
-                    <select id="f-paidWith" name="paidWith" className="input" defaultValue="cash">
+                    <select
+                      id="f-paidWith"
+                      name="paidWith"
+                      className="input"
+                      defaultValue="cash"
+                    >
                       {PAYMENT_METHODS.map((m) => (
                         <option key={m} value={m}>
                           {t.invoices.methods[m]}
@@ -227,8 +375,15 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                     </select>
                   </div>
                 </div>
-                <Field label={t.inventory.note} name="note" optionalLabel={t.common.optional} />
-                <SubmitButton className="btn-primary w-full" pendingLabel={t.common.saving}>
+                <Field
+                  label={t.inventory.note}
+                  name="note"
+                  optionalLabel={t.common.optional}
+                />
+                <SubmitButton
+                  className="btn-primary w-full"
+                  pendingLabel={t.common.saving}
+                >
                   {t.inventory.receive}
                 </SubmitButton>
               </ActionForm>
@@ -238,8 +393,14 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
           {isAdmin && (
             <section className="card card-pad">
               <h2 className="section-title">{t.inventory.adjust}</h2>
-              <p className="mb-4 text-sm text-muted">{t.inventory.adjustHint}</p>
-              <ActionForm action={adjustStock} hidden={{ lang, itemId: id }} className="space-y-4">
+              <p className="mb-4 text-sm text-muted">
+                {t.inventory.adjustHint}
+              </p>
+              <ActionForm
+                action={adjustStock}
+                hidden={{ lang, itemId: id }}
+                className="space-y-4"
+              >
                 <Field
                   label={`${t.inventory.countedQty} (${unit})`}
                   name="counted"
@@ -248,8 +409,15 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                   dir="ltr"
                   defaultValue={String(item.onHandMilli / 1000)}
                 />
-                <Field label={t.inventory.note} name="note" optionalLabel={t.common.optional} />
-                <SubmitButton className="btn-secondary w-full" pendingLabel={t.common.saving}>
+                <Field
+                  label={t.inventory.note}
+                  name="note"
+                  optionalLabel={t.common.optional}
+                />
+                <SubmitButton
+                  className="btn-secondary w-full"
+                  pendingLabel={t.common.saving}
+                >
                   {t.inventory.adjust}
                 </SubmitButton>
               </ActionForm>

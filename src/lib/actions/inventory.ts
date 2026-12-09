@@ -32,12 +32,20 @@ export async function saveInventoryItem(_: ActionState, formData: FormData): Pro
   const reorder = qtyToMilli(str(formData, "reorderLevel")) ?? 0;
   const costRaw = str(formData, "unitCost");
   const unitCostFils = costRaw === "" ? null : kwdToFils(costRaw);
-  if (!nameEn || !nameAr || !UNITS.includes(unit) || (costRaw !== "" && unitCostFils === null)) {
+  const brand = str(formData, "brand").slice(0, 100);
+  // Tint is optional: a whole percentage from 0 to 100 (window film only).
+  const tintRaw = str(formData, "tintPercent");
+  const tintPercent = tintRaw === "" ? null : Number(tintRaw);
+  if (tintPercent !== null && (!Number.isInteger(tintPercent) || tintPercent < 0 || tintPercent > 100)) return { error: dict.inventory.invalidTint };
+  if (!nameEn || !nameAr || !brand || !UNITS.includes(unit) || (costRaw !== "" && unitCostFils === null)) {
     return { error: dict.common.required };
   }
   const values = {
     nameEn,
     nameAr,
+    brand,
+    model: optStr(formData, "model")?.slice(0, 100) ?? null,
+    tintPercent,
     unit,
     sku: optStr(formData, "sku"),
     reorderLevelMilli: reorder,
@@ -52,7 +60,7 @@ export async function saveInventoryItem(_: ActionState, formData: FormData): Pro
     // A hand-entered cost replaces the running average; an unchanged one keeps its precision.
     const avg = before && before.unitCostFils !== unitCostFils ? { avgCostFils: unitCostFils } : {};
     await db.update(schema.inventoryItems).set({ ...values, ...avg }).where(eq(schema.inventoryItems.id, id));
-    await audit("inventory.update", { type: "inventory", id, label: nameEn }, changes(before, values, ["nameEn", "nameAr", "unit", "sku", "reorderLevelMilli", "unitCostFils", "active"]));
+    await audit("inventory.update", { type: "inventory", id, label: nameEn }, changes(before, values, ["nameEn", "nameAr", "brand", "model", "tintPercent", "unit", "sku", "reorderLevelMilli", "unitCostFils", "active"]));
     redirect(`/${lang}/inventory/${id}`);
   }
   const [item] = await db.insert(schema.inventoryItems).values({ ...values, avgCostFils: unitCostFils }).returning({ id: schema.inventoryItems.id });

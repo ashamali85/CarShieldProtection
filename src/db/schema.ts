@@ -379,6 +379,10 @@ export const inventoryItems = pgTable("inventory_items", {
   id: uuid("id").primaryKey().defaultRandom(),
   nameEn: text("name_en").notNull(),
   nameAr: text("name_ar").notNull(),
+  brand: text("brand"),
+  model: text("model"),
+  /** Window film darkness in percent (visible light passed), when the item is a tint film. */
+  tintPercent: integer("tint_percent"),
   sku: text("sku"),
   unit: inventoryUnit("unit").notNull().default("piece"),
   onHandMilli: integer("on_hand_milli").notNull().default(0),
