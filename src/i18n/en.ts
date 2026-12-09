@@ -345,6 +345,10 @@ const en = {
     ownRow: "Change your own password in My account.",
   },
   training: {
+    role: "Role",
+    saveRole: "Save role",
+    roleSaved: "Role saved. The demo account was signed out and will use the new role from its next sign-in.",
+    roleHint: "Choose what the demo account can see and do while practising.",
     title: "Training copy",
     hint: "A separate copy of the shop for staff to practise on. Demo accounts sign in to it with their own email; nothing done there affects real data.",
     accounts: "Demo accounts",
@@ -1073,6 +1077,7 @@ const en = {
       "role.update": "Edited role",
       "role.delete": "Deleted role",
       "training.refresh": "Refreshed the training copy",
+      "training.demoRole": "Changed the demo account's role",
       "job.create": "Created job",
       "job.update": "Edited job details",
       "job.status": "Changed job status",

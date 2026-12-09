@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { dbFor, getDb, schema, trainingEnabled } from "@/db";
 import { pageContext } from "@/lib/page";
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { can } from "@/lib/auth";
 import { canGrant } from "@/lib/roles";
 import { createUser, deleteUser, resetUserPassword, toggleUserActive } from "@/lib/actions/admin";
@@ -12,7 +12,7 @@ import { UserTabs } from "@/components/area-tabs";
 import { ActionForm, Field, SubmitButton } from "@/components/forms";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { currentMode } from "@/lib/session-token";
-import { refreshTraining } from "@/lib/actions/training";
+import { refreshTraining, setDemoRole } from "@/lib/actions/training";
 import type { Dictionary, Locale } from "@/i18n";
 
 export default function UsersPage(props: PageProps<"/[lang]/users">) {
@@ -188,12 +188,15 @@ async function Users({ params }: PageProps<"/[lang]/users">) {
 async function TrainingCard({ lang, t }: { lang: Locale; t: Dictionary }) {
   const T = t.training;
   const training = await dbFor("training");
-  const demo = await training
-    .select({ name: schema.users.name, email: schema.users.email, roleEn: schema.roles.nameEn, roleAr: schema.roles.nameAr })
-    .from(schema.users)
-    .innerJoin(schema.roles, eq(schema.roles.id, schema.users.roleId))
-    .where(eq(schema.users.active, true))
-    .orderBy(schema.users.email);
+  const [demo, roles] = await Promise.all([
+    training
+      .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, roleId: schema.users.roleId })
+      .from(schema.users)
+      .where(eq(schema.users.active, true))
+      .orderBy(schema.users.email),
+    // The roles of the training copy (Admin first), for choosing what each demo account practises as.
+    training.select().from(schema.roles).orderBy(desc(schema.roles.system), schema.roles.nameEn),
+  ]);
   return (
     <section className="card card-pad mt-6 border-amber-200">
       <div className="flex flex-wrap items-center gap-2">
@@ -204,13 +207,27 @@ async function TrainingCard({ lang, t }: { lang: Locale; t: Dictionary }) {
       <div className="grid gap-6 md:grid-cols-2">
         <div>
           <h3 className="mb-2 text-sm font-semibold">{T.accounts}</h3>
-          <ul className="space-y-1.5 text-sm">
+          <p className="hint mb-3">{T.roleHint}</p>
+          <ul className="space-y-3 text-sm">
             {demo.map((u) => (
-              <li key={u.email} className="flex flex-wrap items-baseline gap-x-2">
-                <span dir="ltr" className="font-medium">
-                  {u.email}
-                </span>
-                <span className="text-muted">· {lang === "ar" ? u.roleAr : u.roleEn}</span>
+              <li key={u.id}>
+                <ActionForm action={setDemoRole} hidden={{ lang, id: u.id }} resetOnSuccess={false} successMessage={T.roleSaved} className="space-y-2">
+                  <label htmlFor={`demo-role-${u.id}`} className="block font-medium" dir="ltr">
+                    {u.email}
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select id={`demo-role-${u.id}`} name="roleId" defaultValue={u.roleId ?? ""} className="input max-w-56" aria-label={T.role}>
+                      {roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {lang === "ar" ? r.nameAr : r.nameEn}
+                        </option>
+                      ))}
+                    </select>
+                    <SubmitButton className="btn-secondary" pendingLabel={t.common.saving}>
+                      {T.saveRole}
+                    </SubmitButton>
+                  </div>
+                </ActionForm>
               </li>
             ))}
           </ul>
