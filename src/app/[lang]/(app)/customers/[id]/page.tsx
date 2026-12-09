@@ -79,7 +79,7 @@ async function CustomerDetail({ params }: PageProps<"/[lang]/customers/[id]">) {
         }
       />
 
-      <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-6">
         <section className="card card-pad">
           <h2 className="section-title mb-4">{t.customers.details}</h2>
           <DefinitionList

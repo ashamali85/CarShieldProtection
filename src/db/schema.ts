@@ -68,17 +68,24 @@ export const sessions = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
-  (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
+  (t) => [
+    index("sessions_user_idx").on(t.userId),
+    index("sessions_expires_idx").on(t.expiresAt),
+  ],
 );
 
 /** Failed sign-in counters per email and per IP address, for locking out password guessing. */
 export const loginAttempts = pgTable("login_attempts", {
   key: text("key").primaryKey(),
   failures: integer("failures").notNull().default(0),
-  windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
+  windowStart: timestamp("window_start", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
 });
 
@@ -104,7 +111,11 @@ export const auditLog = pgTable(
     details: jsonb("details").$type<Record<string, unknown>>(),
     ip: text("ip"),
   },
-  (t) => [index("audit_log_at_idx").on(t.at.desc()), index("audit_log_user_idx").on(t.userId, t.at.desc()), index("audit_log_action_idx").on(t.action, t.at.desc())],
+  (t) => [
+    index("audit_log_at_idx").on(t.at.desc()),
+    index("audit_log_user_idx").on(t.userId, t.at.desc()),
+    index("audit_log_action_idx").on(t.action, t.at.desc()),
+  ],
 );
 
 /** Running number per document type and year, for JB-/INV-/WR- codes. */
@@ -124,9 +135,14 @@ export const roles = pgTable("roles", {
   key: text("key").notNull().unique(),
   nameEn: text("name_en").notNull(),
   nameAr: text("name_ar").notNull(),
-  permissions: text("permissions").array().notNull().default(sql`'{}'::text[]`),
+  permissions: text("permissions")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
   system: boolean("system").notNull().default(false),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export const users = pgTable("users", {
@@ -142,7 +158,9 @@ export const users = pgTable("users", {
     .notNull()
     .references(() => roles.id, { onDelete: "restrict" }),
   active: boolean("active").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export const customers = pgTable(
@@ -154,7 +172,9 @@ export const customers = pgTable(
     email: text("email"),
     civilId: text("civil_id"),
     notes: text("notes"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [index("customers_phone_idx").on(t.phone)],
 );
@@ -169,18 +189,49 @@ export const bodyType = pgEnum("body_type", [
   "van",
   "minivan",
   "wagon",
+  // Motorcycles
+  "sport",
+  "naked",
+  "cruiser",
+  "touring",
+  "adventure",
+  "off_road",
+  "scooter",
+  // Quad bikes
+  "atv",
+  "utv",
+  // Watercraft
+  "jet_ski",
+  "boat",
+  "yacht",
 ]);
 
-/** Car catalog used by the vehicle picker: brand → body type → model → year. */
-export const carMakes = pgTable("car_makes", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull().unique(),
-  nameAr: text("name_ar").notNull(),
-  /** Custom logo uploaded by an admin (a small data: URL). Null means use the bundled logo for the brand, if any. */
-  logoUrl: text("logo_url"),
-  active: boolean("active").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+/** What kind of vehicle a brand (and a customer's vehicle) is. */
+export const vehicleKind = pgEnum("vehicle_kind", [
+  "car",
+  "motorcycle",
+  "quad",
+  "watercraft",
+]);
+
+/** Vehicle catalog used by the vehicle picker: kind → brand → type → model → year. */
+export const carMakes = pgTable(
+  "car_makes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Car, motorcycle, quad bike or watercraft: the same brand name can exist once per kind. */
+    kind: vehicleKind("kind").notNull().default("car"),
+    name: text("name").notNull(),
+    nameAr: text("name_ar").notNull(),
+    /** Custom logo uploaded by an admin (a small data: URL). Null means use the bundled logo for the brand, if any. */
+    logoUrl: text("logo_url"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("car_makes_kind_name_uq").on(t.kind, t.name)],
+);
 
 export const carModels = pgTable(
   "car_models",
@@ -197,7 +248,11 @@ export const carModels = pgTable(
     active: boolean("active").notNull().default(true),
   },
   (t) => [
-    uniqueIndex("car_models_make_name_body_uq").on(t.makeId, t.name, t.bodyType),
+    uniqueIndex("car_models_make_name_body_uq").on(
+      t.makeId,
+      t.name,
+      t.bodyType,
+    ),
     index("car_models_make_idx").on(t.makeId),
   ],
 );
@@ -209,16 +264,21 @@ export const vehicles = pgTable(
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customers.id, { onDelete: "cascade" }),
+    kind: vehicleKind("kind").notNull().default("car"),
     make: text("make").notNull(),
     model: text("model").notNull(),
     /** Set when the car was picked from the catalog; make/model text stays as a snapshot. */
-    modelId: uuid("model_id").references(() => carModels.id, { onDelete: "set null" }),
+    modelId: uuid("model_id").references(() => carModels.id, {
+      onDelete: "set null",
+    }),
     bodyType: bodyType("body_type"),
     year: integer("year"),
     color: text("color"),
     plateNumber: text("plate_number").notNull(),
     vin: text("vin"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [
     index("vehicles_customer_idx").on(t.customerId),
@@ -238,7 +298,9 @@ export const services = pgTable("services", {
   active: boolean("active").notNull().default(true),
   /** Set when a service that was used on jobs is deleted: it leaves the catalog, its history stays. */
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export const jobs = pgTable(
@@ -266,12 +328,21 @@ export const jobs = pgTable(
     /** Percentage discount in basis points (1,000 = 10%); when set it replaces discountFils. */
     discountPercentBp: integer("discount_percent_bp"),
     /** Quality-check items ticked (see QC_CHECKS in src/lib/pricing.ts), who ticked them and when. */
-    qcChecks: text("qc_checks").array().notNull().default(sql`'{}'::text[]`),
-    qcCheckedBy: uuid("qc_checked_by").references(() => users.id, { onDelete: "set null" }),
+    qcChecks: text("qc_checks")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    qcCheckedBy: uuid("qc_checked_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
     qcCheckedAt: timestamp("qc_checked_at", { withTimezone: true }),
     notes: text("notes"),
-    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [
     index("jobs_status_idx").on(t.status),
@@ -287,7 +358,9 @@ export const jobItems = pgTable(
     jobId: uuid("job_id")
       .notNull()
       .references(() => jobs.id, { onDelete: "cascade" }),
-    serviceId: uuid("service_id").references(() => services.id, { onDelete: "set null" }),
+    serviceId: uuid("service_id").references(() => services.id, {
+      onDelete: "set null",
+    }),
     /** Snapshot of the service names and terms at the time of the job. */
     nameEn: text("name_en").notNull(),
     nameAr: text("name_ar").notNull(),
@@ -317,7 +390,9 @@ export const invoices = pgTable("invoices", {
   discountPercentBp: integer("discount_percent_bp"),
   totalFils: integer("total_fils").notNull(),
   status: invoiceStatus("status").notNull().default("unpaid"),
-  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  issuedAt: timestamp("issued_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export const payments = pgTable(
@@ -330,7 +405,9 @@ export const payments = pgTable(
     amountFils: integer("amount_fils").notNull(),
     method: paymentMethod("method").notNull(),
     reference: text("reference"),
-    receivedBy: uuid("received_by").references(() => users.id, { onDelete: "set null" }),
+    receivedBy: uuid("received_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
     paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("payments_invoice_idx").on(t.invoiceId)],
@@ -362,7 +439,9 @@ export const warranties = pgTable(
     startsOn: date("starts_on").notNull(),
     endsOn: date("ends_on").notNull(),
     status: warrantyStatus("status").notNull().default("active"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [index("warranties_ends_idx").on(t.endsOn)],
 );
@@ -371,9 +450,23 @@ export const warranties = pgTable(
  * Inventory quantities are stored as integer thousandths of a unit ("milli")
  * so 1.5 m of film is 1500 and arithmetic stays exact.
  */
-export const inventoryUnit = pgEnum("inventory_unit", ["piece", "roll", "meter", "sqm", "ml", "liter", "box", "pack"]);
+export const inventoryUnit = pgEnum("inventory_unit", [
+  "piece",
+  "roll",
+  "meter",
+  "sqm",
+  "ml",
+  "liter",
+  "box",
+  "pack",
+]);
 
-export const movementReason = pgEnum("movement_reason", ["job", "job_reversal", "restock", "adjustment"]);
+export const movementReason = pgEnum("movement_reason", [
+  "job",
+  "job_reversal",
+  "restock",
+  "adjustment",
+]);
 
 export const inventoryItems = pgTable("inventory_items", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -396,7 +489,9 @@ export const inventoryItems = pgTable("inventory_items", {
   active: boolean("active").notNull().default(true),
   /** Set when an item with stock history is deleted: it leaves the list but its history stays for the reports. */
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 /** How much of each inventory item one unit of a service consumes. */
@@ -412,7 +507,9 @@ export const serviceMaterials = pgTable(
       .references(() => inventoryItems.id, { onDelete: "cascade" }),
     quantityMilli: integer("quantity_milli").notNull(),
   },
-  (t) => [uniqueIndex("service_materials_service_item_uq").on(t.serviceId, t.itemId)],
+  (t) => [
+    uniqueIndex("service_materials_service_item_uq").on(t.serviceId, t.itemId),
+  ],
 );
 
 /** Every stock change. Job consumption is recorded per job item so it can be reversed exactly. */
@@ -426,7 +523,9 @@ export const inventoryMovements = pgTable(
     deltaMilli: integer("delta_milli").notNull(),
     reason: movementReason("reason").notNull(),
     jobId: uuid("job_id").references(() => jobs.id, { onDelete: "set null" }),
-    jobItemId: uuid("job_item_id").references(() => jobItems.id, { onDelete: "set null" }),
+    jobItemId: uuid("job_item_id").references(() => jobItems.id, {
+      onDelete: "set null",
+    }),
     note: text("note"),
     /**
      * Cost per unit (fils per whole unit) at the time of the movement: the purchase price for a
@@ -438,10 +537,17 @@ export const inventoryMovements = pgTable(
     /** Restocks only: who it was bought from and how it was paid. */
     supplier: text("supplier"),
     paidWith: paymentMethod("paid_with"),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
-  (t) => [index("inventory_movements_item_idx").on(t.itemId), index("inventory_movements_job_idx").on(t.jobId)],
+  (t) => [
+    index("inventory_movements_item_idx").on(t.itemId),
+    index("inventory_movements_job_idx").on(t.jobId),
+  ],
 );
 
 export type InventoryItem = typeof inventoryItems.$inferSelect;
@@ -455,12 +561,31 @@ export type Vehicle = typeof vehicles.$inferSelect;
 // Leave days are whole days. Fractional "unpaid-equivalent" days (e.g. sick leave at 75% pay)
 // are stored in hundredths of a day; overtime hours in hundredths of an hour.
 
-export const employeeStatus = pgEnum("employee_status", ["active", "terminated"]);
+export const employeeStatus = pgEnum("employee_status", [
+  "active",
+  "terminated",
+]);
 export const gender = pgEnum("gender", ["male", "female"]);
 export const contractType = pgEnum("contract_type", ["unlimited", "fixed"]);
-export const separationReason = pgEnum("separation_reason", ["resignation", "termination", "contract_end", "retirement", "death", "other"]);
-export const leaveStatus = pgEnum("leave_status", ["pending", "approved", "rejected", "cancelled"]);
-export const payrollStatus = pgEnum("payroll_status", ["draft", "approved", "paid"]);
+export const separationReason = pgEnum("separation_reason", [
+  "resignation",
+  "termination",
+  "contract_end",
+  "retirement",
+  "death",
+  "other",
+]);
+export const leaveStatus = pgEnum("leave_status", [
+  "pending",
+  "approved",
+  "rejected",
+  "cancelled",
+]);
+export const payrollStatus = pgEnum("payroll_status", [
+  "draft",
+  "approved",
+  "paid",
+]);
 
 export const employees = pgTable(
   "employees",
@@ -468,7 +593,9 @@ export const employees = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     code: serial("code").notNull().unique(),
     /** Optional link to an app login (e.g. a technician who also uses the system). */
-    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     fullName: text("full_name").notNull(),
     fullNameAr: text("full_name_ar"),
     gender: gender("gender").notNull().default("male"),
@@ -489,8 +616,12 @@ export const employees = pgTable(
     passportExpiry: date("passport_expiry"),
     residencyExpiry: date("residency_expiry"),
     basicSalaryFils: integer("basic_salary_fils").notNull(),
-    housingAllowanceFils: integer("housing_allowance_fils").notNull().default(0),
-    transportAllowanceFils: integer("transport_allowance_fils").notNull().default(0),
+    housingAllowanceFils: integer("housing_allowance_fils")
+      .notNull()
+      .default(0),
+    transportAllowanceFils: integer("transport_allowance_fils")
+      .notNull()
+      .default(0),
     otherAllowanceFils: integer("other_allowance_fils").notNull().default(0),
     /** Salary registered with PIFSS; null = basic + fixed allowances. */
     pifssSalaryFils: integer("pifss_salary_fils"),
@@ -503,7 +634,9 @@ export const employees = pgTable(
     endDate: date("end_date"),
     separationReason: separationReason("separation_reason"),
     notes: text("notes"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [index("employees_status_idx").on(t.status)],
 );
@@ -519,7 +652,10 @@ export const leaveTypes = pgTable("leave_types", {
   /** Days allowed per period; null = no limit. */
   allowanceDays: integer("allowance_days"),
   /** "year" = per calendar year, "service" = once in the employee's service, "accrual" = earned monthly (annual leave). */
-  period: text("period").$type<"year" | "service" | "accrual" | "event">().notNull().default("year"),
+  period: text("period")
+    .$type<"year" | "service" | "accrual" | "event">()
+    .notNull()
+    .default("year"),
   /** Pay bands applied in order to days taken within the period. */
   payTiers: jsonb("pay_tiers").$type<PayTier[]>().notNull(),
   minServiceMonths: integer("min_service_months").notNull().default(0),
@@ -543,16 +679,26 @@ export const leaveRequests = pgTable(
     days: integer("days").notNull(),
     status: leaveStatus("status").notNull().default("approved"),
     /** How the days split across pay bands, worked out when approved. */
-    payBreakdown: jsonb("pay_breakdown").$type<{ days: number; pct: number }[]>(),
+    payBreakdown:
+      jsonb("pay_breakdown").$type<{ days: number; pct: number }[]>(),
     /** Days of pay lost, in hundredths (e.g. 10 days at 75% = 250). */
     unpaidCentiDays: integer("unpaid_centi_days").notNull().default(0),
     reason: text("reason"),
-    decidedById: uuid("decided_by_id").references(() => users.id, { onDelete: "set null" }),
+    decidedById: uuid("decided_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
-    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
-  (t) => [index("leave_requests_employee_idx").on(t.employeeId), index("leave_requests_dates_idx").on(t.startDate, t.endDate)],
+  (t) => [
+    index("leave_requests_employee_idx").on(t.employeeId),
+    index("leave_requests_dates_idx").on(t.startDate, t.endDate),
+  ],
 );
 
 export const payrollRuns = pgTable(
@@ -563,8 +709,12 @@ export const payrollRuns = pgTable(
     month: integer("month").notNull(),
     status: payrollStatus("status").notNull().default("draft"),
     notes: text("notes"),
-    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
   },
@@ -594,12 +744,20 @@ export const payslips = pgTable(
     housingFils: integer("housing_fils").notNull(),
     transportFils: integer("transport_fils").notNull(),
     otherAllowanceFils: integer("other_allowance_fils").notNull(),
-    overtimeNormalCentiHours: integer("overtime_normal_centi_hours").notNull().default(0),
-    overtimeRestCentiHours: integer("overtime_rest_centi_hours").notNull().default(0),
-    overtimeHolidayCentiHours: integer("overtime_holiday_centi_hours").notNull().default(0),
+    overtimeNormalCentiHours: integer("overtime_normal_centi_hours")
+      .notNull()
+      .default(0),
+    overtimeRestCentiHours: integer("overtime_rest_centi_hours")
+      .notNull()
+      .default(0),
+    overtimeHolidayCentiHours: integer("overtime_holiday_centi_hours")
+      .notNull()
+      .default(0),
     overtimeFils: integer("overtime_fils").notNull().default(0),
     bonusFils: integer("bonus_fils").notNull().default(0),
-    unpaidLeaveCentiDays: integer("unpaid_leave_centi_days").notNull().default(0),
+    unpaidLeaveCentiDays: integer("unpaid_leave_centi_days")
+      .notNull()
+      .default(0),
     unpaidLeaveFils: integer("unpaid_leave_fils").notNull().default(0),
     absenceDays: integer("absence_days").notNull().default(0),
     absenceFils: integer("absence_fils").notNull().default(0),
@@ -618,7 +776,9 @@ export const payslips = pgTable(
 export const hrSettings = pgTable("hr_settings", {
   id: integer("id").primaryKey().default(1),
   settings: jsonb("settings").$type<HrSettings>().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export type HrSettings = {
@@ -636,8 +796,19 @@ export type HrSettings = {
     totalCapFils: number;
     /** Upper limit for the financial-remuneration contribution, in fils. */
     remunerationCapFils: number;
-    employee: { basic: number; supplementary: number; pensionIncrease: number; unemployment: number; remuneration: number };
-    employer: { basic: number; supplementary: number; pensionIncrease: number; unemployment: number };
+    employee: {
+      basic: number;
+      supplementary: number;
+      pensionIncrease: number;
+      unemployment: number;
+      remuneration: number;
+    };
+    employer: {
+      basic: number;
+      supplementary: number;
+      pensionIncrease: number;
+      unemployment: number;
+    };
   };
 };
 
@@ -655,7 +826,15 @@ export type PayrollStatus = (typeof payrollStatus.enumValues)[number];
 
 /** "operating" costs go to the P&L; "asset" purchases (equipment) only to the cash flow as investing. */
 export const expenseKind = pgEnum("expense_kind", ["operating", "asset"]);
-export const cashEntryKind = pgEnum("cash_entry_kind", ["capital_in", "owner_drawing", "loan_received", "loan_repayment", "other_income", "deposit_paid", "deposit_refund"]);
+export const cashEntryKind = pgEnum("cash_entry_kind", [
+  "capital_in",
+  "owner_drawing",
+  "loan_received",
+  "loan_repayment",
+  "other_income",
+  "deposit_paid",
+  "deposit_refund",
+]);
 
 export const expenseCategories = pgTable("expense_categories", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -681,14 +860,24 @@ export const expenses = pgTable(
     vendor: text("vendor"),
     reference: text("reference"),
     /** Set when this is a payment against a recurring contract (e.g. rent); the P&L uses the contract's accrual instead. */
-    contractId: uuid("contract_id").references(() => recurringCosts.id, { onDelete: "restrict" }),
+    contractId: uuid("contract_id").references(() => recurringCosts.id, {
+      onDelete: "restrict",
+    }),
     /** Optional period the payment covers (e.g. a year of insurance); the P&L spreads it evenly over these days. */
     periodFrom: date("period_from"),
     periodTo: date("period_to"),
-    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
-  (t) => [index("expenses_date_idx").on(t.date), index("expenses_category_idx").on(t.categoryId), index("expenses_contract_idx").on(t.contractId)],
+  (t) => [
+    index("expenses_date_idx").on(t.date),
+    index("expenses_category_idx").on(t.categoryId),
+    index("expenses_contract_idx").on(t.contractId),
+  ],
 );
 
 /** A recurring cost charged every month whether paid or not, e.g. a workshop lease. */
@@ -704,7 +893,9 @@ export const recurringCosts = pgTable("recurring_costs", {
   /** Day of the month the payment falls due (1–28). */
   dueDay: integer("due_day").notNull().default(1),
   notes: text("notes"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 /** The monthly amount of a recurring cost from a date onwards (a rent change adds a row). */
@@ -718,7 +909,12 @@ export const recurringCostRates = pgTable(
     effectiveFrom: date("effective_from").notNull(),
     monthlyFils: integer("monthly_fils").notNull(),
   },
-  (t) => [uniqueIndex("recurring_cost_rates_contract_from_idx").on(t.contractId, t.effectiveFrom)],
+  (t) => [
+    uniqueIndex("recurring_cost_rates_contract_from_idx").on(
+      t.contractId,
+      t.effectiveFrom,
+    ),
+  ],
 );
 
 /** Money in or out that is neither a sale nor an expense: owner capital, drawings, loans, other income. */
@@ -731,8 +927,12 @@ export const cashEntries = pgTable(
     amountFils: integer("amount_fils").notNull(),
     method: paymentMethod("method").notNull(),
     description: text("description"),
-    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (t) => [index("cash_entries_date_idx").on(t.date)],
 );
@@ -742,7 +942,9 @@ export const financeSettings = pgTable("finance_settings", {
   id: integer("id").primaryKey().default(1),
   openingCashFils: integer("opening_cash_fils").notNull().default(0),
   openingDate: date("opening_date").notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export type ExpenseCategory = typeof expenseCategories.$inferSelect;

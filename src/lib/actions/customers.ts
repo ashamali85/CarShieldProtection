@@ -7,6 +7,7 @@ import { getDb, schema } from "@/db";
 import { requirePermission } from "@/lib/auth";
 import type { ActionState } from "@/components/forms";
 import type { BodyType } from "@/db/schema";
+import { bodyFitsKind, isVehicleKind } from "@/lib/vehicle-kinds";
 import { intOrNull, langFrom, optStr, str, t, UUID_RE } from "./helpers";
 import { audit, changes } from "@/lib/audit";
 
@@ -80,24 +81,24 @@ async function parseVehicle(formData: FormData) {
       .where(and(eq(schema.carModels.id, modelId), eq(schema.carModels.makeId, makeId)))
       .limit(1);
     if (!row) return null;
-    return { ...extra, make: row.make.name, model: row.model.name, modelId: row.model.id, bodyType: row.model.bodyType };
+    return { ...extra, kind: row.make.kind, make: row.make.name, model: row.model.name, modelId: row.model.id, bodyType: row.model.bodyType };
   }
 
-  // "Other": a catalog brand with a typed model, or a typed brand and model.
+  // "Other": a catalog brand with a typed model, or a typed brand and model. The type must fit the vehicle kind.
+  let kind = str(formData, "kind");
   const bodyType = str(formData, "bodyType") as BodyType;
-  if (!BODY_TYPES.includes(bodyType)) return null;
   const modelName = str(formData, "modelName");
   let makeName = str(formData, "makeName");
   if (UUID_RE.test(makeId)) {
     const db = await getDb();
     const [make] = await db.select().from(schema.carMakes).where(eq(schema.carMakes.id, makeId)).limit(1);
     makeName = make?.name ?? "";
+    kind = make?.kind ?? kind;
   }
+  if (!isVehicleKind(kind) || !bodyFitsKind(bodyType, kind)) return null;
   if (!makeName || !modelName) return null;
-  return { ...extra, make: makeName, model: modelName, modelId: null, bodyType };
+  return { ...extra, kind, make: makeName, model: modelName, modelId: null, bodyType };
 }
-
-const BODY_TYPES: BodyType[] = ["sedan", "hatchback", "coupe", "convertible", "suv", "pickup", "van", "minivan", "wagon"];
 
 export async function addVehicle(_: ActionState, formData: FormData): Promise<ActionState> {
   const lang = langFrom(formData);

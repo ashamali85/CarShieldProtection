@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { asc, count, eq, isNotNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { getDb, schema } from "@/db";
-import type { BodyType } from "@/db/schema";
+import { BODY_TYPES_BY_KIND } from "@/lib/vehicle-kinds";
 import { pageContext } from "@/lib/page";
 import { formatNumber } from "@/i18n";
 import { brandLogoSrc } from "@/lib/brand-logos";
@@ -13,7 +13,6 @@ import { EmptyState, PageHeader, PageSkeleton } from "@/components/ui";
 import { CarBrandBadge } from "@/components/logo";
 import { BrandEditor, ModelRow, type CatalogText } from "@/components/catalog-editors";
 
-const BODY_ORDER: BodyType[] = ["sedan", "suv", "coupe", "convertible", "hatchback", "wagon", "pickup", "minivan", "van"];
 
 export default function CatalogBrandPage(props: PageProps<"/[lang]/catalog/[id]">) {
   return (
@@ -30,6 +29,8 @@ async function Brand({ params }: PageProps<"/[lang]/catalog/[id]">) {
   const db = await getDb();
   const [make] = await db.select().from(schema.carMakes).where(eq(schema.carMakes.id, id)).limit(1);
   if (!make) notFound();
+  // The types offered depend on the kind of vehicle: body styles for cars, jet ski / boat / yacht for watercraft…
+  const BODY_ORDER = BODY_TYPES_BY_KIND[make.kind];
   const [models, links] = await Promise.all([
     db.select().from(schema.carModels).where(eq(schema.carModels.makeId, id)).orderBy(asc(schema.carModels.name)),
     db
@@ -65,7 +66,7 @@ async function Brand({ params }: PageProps<"/[lang]/catalog/[id]">) {
     customLogo: c.customLogo,
     builtInLogo: c.builtInLogo,
     modelName: c.modelName,
-    bodyType: c.bodyType,
+    bodyType: t.vehicles.typeLabel[make.kind],
     yearFrom: c.yearFrom,
     yearTo: c.yearTo,
     yearToHint: c.yearToHint,
@@ -98,7 +99,7 @@ async function Brand({ params }: PageProps<"/[lang]/catalog/[id]">) {
           </span>
         }
         subtitle={!make.active ? t.catalog.hidden : undefined}
-        back={{ href: `/${lang}/catalog`, label: t.catalog.title }}
+        back={{ href: `/${lang}/catalog?kind=${make.kind}`, label: `${t.catalog.title} · ${t.vehicles.kindsPlural[make.kind]}` }}
         actions={
           <form action={toggleMake}>
             <input type="hidden" name="lang" value={lang} />
@@ -163,7 +164,7 @@ async function Brand({ params }: PageProps<"/[lang]/catalog/[id]">) {
           <ActionForm action={addModel} hidden={{ lang, makeId: make.id }} className="space-y-4">
             <Field label={t.catalog.modelName} name="name" required dir="ltr" autoComplete="off" />
             <fieldset>
-              <legend className="label">{t.catalog.bodies}</legend>
+              <legend className="label">{t.vehicles.typeLabel[make.kind]}</legend>
               <div className="grid grid-cols-2 gap-1.5">
                 {BODY_ORDER.map((b) => (
                   <label key={b} className="flex min-h-9 items-center gap-2 text-sm">

@@ -10,6 +10,7 @@ export async function getPickerMakes(): Promise<PickerMake[]> {
   return db
     .select({
       id: schema.carMakes.id,
+      kind: schema.carMakes.kind,
       name: schema.carMakes.name,
       nameAr: schema.carMakes.nameAr,
       models: count(schema.carModels.id),
@@ -43,5 +44,9 @@ export function pickerLabels(t: Dictionary): PickerLabels {
     loadFailed: v.loadFailed,
     modelsCount: v.modelsCount,
     bodyTypes: v.bodyTypes,
+    kind: v.kind,
+    chooseKind: v.chooseKind,
+    kinds: v.kinds,
+    typeLabel: v.typeLabel,
   };
 }

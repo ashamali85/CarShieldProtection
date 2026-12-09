@@ -7,6 +7,7 @@ import { getDb, schema } from "@/db";
 import { requirePermission } from "@/lib/auth";
 import type { ActionState } from "@/components/forms";
 import type { BodyType } from "@/db/schema";
+import { BODY_TYPES_BY_KIND, isVehicleKind } from "@/lib/vehicle-kinds";
 import { intOrNull, langFrom, str, t, UUID_RE } from "./helpers";
 import { audit } from "@/lib/audit";
 
@@ -17,18 +18,25 @@ async function makeName(id: string) {
   return m?.name ?? null;
 }
 
-const BODY_TYPES: BodyType[] = ["sedan", "hatchback", "coupe", "convertible", "suv", "pickup", "van", "minivan", "wagon"];
+/** The types allowed for a brand's models: those of the brand's vehicle kind. */
+async function typesFor(makeId: string): Promise<BodyType[]> {
+  const db = await getDb();
+  const [m] = await db.select({ kind: schema.carMakes.kind }).from(schema.carMakes).where(eq(schema.carMakes.id, makeId)).limit(1);
+  return m ? BODY_TYPES_BY_KIND[m.kind] : [];
+}
 
 export async function addMake(_: ActionState, formData: FormData): Promise<ActionState> {
   const lang = langFrom(formData);
   await requirePermission(lang, "catalog.manage");
   const name = str(formData, "name");
   const nameAr = str(formData, "nameAr");
-  if (!name || !nameAr) return { error: t(lang).common.required };
+  const kind = str(formData, "kind") || "car";
+  if (!name || !nameAr || !isVehicleKind(kind)) return { error: t(lang).common.required };
   const db = await getDb();
-  const [row] = await db.insert(schema.carMakes).values({ name, nameAr }).onConflictDoNothing().returning({ id: schema.carMakes.id });
+  // The same brand can exist once per vehicle kind (e.g. Honda cars and Honda motorcycles).
+  const [row] = await db.insert(schema.carMakes).values({ kind, name, nameAr }).onConflictDoNothing().returning({ id: schema.carMakes.id });
   if (!row) return { error: t(lang).catalog.brandExists };
-  await audit("catalog.addMake", { type: "make", id: row.id, label: name });
+  await audit("catalog.addMake", { type: "make", id: row.id, label: name }, { kind: t("en").vehicles.kinds[kind] });
   redirect(`/${lang}/catalog/${row.id}`);
 }
 
@@ -37,7 +45,8 @@ export async function addModel(_: ActionState, formData: FormData): Promise<Acti
   await requirePermission(lang, "catalog.manage");
   const makeId = str(formData, "makeId");
   const name = str(formData, "name");
-  const bodies = formData.getAll("bodyType").map(String).filter((b): b is BodyType => BODY_TYPES.includes(b as BodyType));
+  const allowed = UUID_RE.test(makeId) ? await typesFor(makeId) : [];
+  const bodies = formData.getAll("bodyType").map(String).filter((b): b is BodyType => allowed.includes(b as BodyType));
   const yearFrom = intOrNull(str(formData, "yearFrom"));
   const yearTo = intOrNull(str(formData, "yearTo"));
   if (!UUID_RE.test(makeId) || !name || bodies.length === 0) return { error: t(lang).catalog.invalidModel };
@@ -128,10 +137,12 @@ export async function updateMake(_: ActionState, formData: FormData): Promise<Ac
   if (typeof logo === "object") return logo;
 
   const db = await getDb();
+  const [self] = await db.select({ kind: schema.carMakes.kind }).from(schema.carMakes).where(eq(schema.carMakes.id, id)).limit(1);
+  if (!self) return { error: t(lang).common.errorGeneric };
   const [clash] = await db
     .select({ id: schema.carMakes.id })
     .from(schema.carMakes)
-    .where(and(eq(schema.carMakes.name, name), ne(schema.carMakes.id, id)))
+    .where(and(eq(schema.carMakes.kind, self.kind), eq(schema.carMakes.name, name), ne(schema.carMakes.id, id)))
     .limit(1);
   if (clash) return { error: t(lang).catalog.brandExists };
 
@@ -166,7 +177,7 @@ export async function updateModel(_: ActionState, formData: FormData): Promise<A
   const bodyType = str(formData, "bodyType") as BodyType;
   const yearFrom = intOrNull(str(formData, "yearFrom"));
   const yearTo = intOrNull(str(formData, "yearTo"));
-  if (!UUID_RE.test(id) || !UUID_RE.test(makeId) || !name || !BODY_TYPES.includes(bodyType)) {
+  if (!UUID_RE.test(id) || !UUID_RE.test(makeId) || !name || !(await typesFor(makeId)).includes(bodyType)) {
     return { error: t(lang).catalog.invalidModel };
   }
   if (!validYears(yearFrom, yearTo)) return { error: t(lang).catalog.invalidYears };

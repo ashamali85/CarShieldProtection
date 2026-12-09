@@ -4,7 +4,7 @@
  */
 import "dotenv/config";
 import bcrypt from "bcryptjs";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as schema from "../src/db/schema";
 
 const url = process.env.DATABASE_URL;
@@ -61,7 +61,7 @@ async function loadCatalog(db: any) {
   let models = 0;
   for (const brand of data.brands) {
     await db.insert(schema.carMakes).values({ name: brand.name, nameAr: brand.nameAr }).onConflictDoNothing();
-    const [make] = await db.select().from(schema.carMakes).where(eq(schema.carMakes.name, brand.name)).limit(1);
+    const [make] = await db.select().from(schema.carMakes).where(and(eq(schema.carMakes.kind, "car"), eq(schema.carMakes.name, brand.name))).limit(1);
     const rows = brand.models.flatMap((m) =>
       m.bodies.map((bodyType) => ({ makeId: make.id, name: m.name, bodyType, yearFrom: m.from, yearTo: m.to })),
     );
