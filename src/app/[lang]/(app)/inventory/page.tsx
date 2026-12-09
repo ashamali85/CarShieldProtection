@@ -123,26 +123,27 @@ async function Inventory({
           />
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table [&_td]:px-3 [&_th]:px-3 [&_th]:whitespace-nowrap">
               <thead>
                 <tr>
                   <th>{t.users.name}</th>
                   <th>{t.inventory.brandModel}</th>
-                  <th>{t.inventory.tintPercent}</th>
-                  <th>{t.inventory.sku}</th>
+                  <th title={t.inventory.tintPercent}>{t.inventory.colTint}</th>
+                  <th title={t.inventory.sku}>{t.inventory.colSku}</th>
                   <th>{t.inventory.onHand}</th>
-                  <th>{t.inventory.reorderLevel}</th>
-                  <th className="text-end">
-                    {t.inventory.unitCost.replace(/\s*\(.*\)/, "")}
+                  <th title={t.inventory.reorderLevel}>{t.inventory.colAlert}</th>
+                  <th className="text-end" title={t.inventory.unitCost}>
+                    {t.inventory.colCost}
                   </th>
-                  <th>{t.inventory.usedIn}</th>
+                  <th title={t.inventory.usedIn}>{t.inventory.colServices}</th>
                   {isAdmin && <th className="text-end">{t.common.actions}</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map(({ item: i, services }) => (
                   <tr key={i.id} className={i.active ? "" : "text-muted"}>
-                    <td>
+                    {/* Names stay on one line; the table scrolls sideways on narrow screens. */}
+                    <td className="whitespace-nowrap">
                       <Link
                         href={`/${lang}/inventory/${i.id}`}
                         className="link"
@@ -155,7 +156,7 @@ async function Inventory({
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td className="whitespace-nowrap">
                       <bdi>{i.brand ?? "—"}</bdi>
                       {i.model && (
                         <span className="block text-xs text-muted">
@@ -163,13 +164,13 @@ async function Inventory({
                         </span>
                       )}
                     </td>
-                    <td className="num">
+                    <td className="num whitespace-nowrap">
                       {i.tintPercent != null ? `${i.tintPercent}%` : "—"}
                     </td>
-                    <td className="num text-muted" dir="ltr">
+                    <td className="num whitespace-nowrap text-muted" dir="ltr">
                       <span className="block text-start">{i.sku ?? "—"}</span>
                     </td>
-                    <td>
+                    <td className="whitespace-nowrap">
                       <StockLevel
                         onHand={i.onHandMilli}
                         reorder={i.reorderLevelMilli}
@@ -179,11 +180,11 @@ async function Inventory({
                         format={formatQty}
                       />
                     </td>
-                    <td className="num text-muted">
+                    <td className="num whitespace-nowrap text-muted">
                       {formatQty(i.reorderLevelMilli, lang)}{" "}
                       {t.inventory.units[i.unit]}
                     </td>
-                    <td className="num text-end">
+                    <td className="num whitespace-nowrap text-end">
                       {i.unitCostFils != null
                         ? formatMoney(i.unitCostFils, lang)
                         : "—"}
@@ -191,7 +192,7 @@ async function Inventory({
                     <td className="num">{services}</td>
                     {isAdmin && (
                       <td className="text-end">
-                        <div className="flex flex-wrap items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1">
                           <Link
                             href={`/${lang}/inventory/${i.id}/edit`}
                             className="btn-ghost min-h-8 px-2 text-xs"

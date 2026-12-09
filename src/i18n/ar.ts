@@ -458,6 +458,12 @@ const ar: Dictionary = {
     },
   },
   inventory: {
+    // Short column headings for the inventory list.
+    colTint: "التظليل",
+    colSku: "الرمز",
+    colAlert: "التنبيه عند",
+    colCost: "التكلفة",
+    colServices: "الخدمات",
     brand: "العلامة التجارية",
     model: "الموديل",
     tintPercent: "نسبة التظليل (%)",

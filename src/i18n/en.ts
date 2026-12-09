@@ -456,6 +456,12 @@ const en = {
     },
   },
   inventory: {
+    // Short column headings for the inventory list.
+    colTint: "Tint",
+    colSku: "SKU",
+    colAlert: "Alert at",
+    colCost: "Cost",
+    colServices: "Services",
     brand: "Brand",
     model: "Model",
     tintPercent: "Tint (%)",
