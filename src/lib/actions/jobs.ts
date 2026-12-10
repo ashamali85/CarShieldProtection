@@ -238,6 +238,8 @@ export async function setJobStatus(formData: FormData) {
 
   const [invoice] = await db.select().from(schema.invoices).where(eq(schema.invoices.jobId, id)).limit(1);
   if (to === "cancelled" && invoice) return;
+  // Quality check only once the material used is recorded, or the job is marked as using wastage or a sample test.
+  if (to === "quality_check" && !(await materialRecorded(db, id))) redirect(`/${lang}/jobs/${id}?blocked=materials`);
   // Ready for pickup only once every quality check is ticked.
   if (to === "completed" && !qcComplete(job.qcChecks)) redirect(`/${lang}/jobs/${id}?blocked=checklist`);
   // Handing the car over needs the invoice issued and fully paid.
@@ -451,5 +453,60 @@ export async function setJobItemPrice(_: ActionState, formData: FormData): Promi
   if (invoice) await syncInvoice(db, jobId);
   await audit("job.price", { type: "job", id: jobId, label: job!.code }, { service: line.nameEn, priceFils: [line.priceFils, price] });
   refresh();
+  return {};
+}
+
+/** True when the job has taken material from stock, or was marked as using wastage or a sample test. */
+export async function materialRecorded(db: Db, jobId: string): Promise<boolean> {
+  const [row] = await db.execute<{ ok: boolean }>(sql`
+    select exists (
+      select 1 from ${schema.inventoryMovements}
+      where ${schema.inventoryMovements.jobId} = ${jobId} and ${schema.inventoryMovements.reason} in ('job', 'job_reversal')
+      group by ${schema.inventoryMovements.itemId} having sum(${schema.inventoryMovements.deltaMilli}) < 0
+    ) or exists (select 1 from ${schema.jobMaterialNotes} where ${schema.jobMaterialNotes.jobId} = ${jobId}) as ok`).then((r) => ("rows" in r ? r.rows : r) as { ok: boolean }[]);
+  return !!row?.ok;
+}
+
+/**
+ * For a job with no material recorded: notes that it used leftover offcuts (which material and
+ * how much, without changing stock) or was a sample test, then sends it to quality check.
+ */
+export async function recordNoStockAndContinue(_: ActionState, formData: FormData): Promise<ActionState> {
+  const lang = langFrom(formData);
+  const user = await requirePermission(lang, "jobs.manage");
+  const dict = t(lang);
+  const jobId = str(formData, "jobId");
+  if (!UUID_RE.test(jobId)) return { error: dict.common.errorGeneric };
+  const db = await getDb();
+  const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId)).limit(1);
+  if (!job || job.status !== "in_progress") return { error: dict.common.errorGeneric };
+
+  const kind = str(formData, "kind");
+  const note = optStr(formData, "note")?.slice(0, 500) ?? null;
+  if (kind === "wastage") {
+    const itemId = str(formData, "itemId");
+    const qty = qtyToMilli(str(formData, "quantity"));
+    if (!UUID_RE.test(itemId)) return { error: dict.jobs.noStock.chooseItem };
+    if (!qty || qty <= 0) return { error: dict.inventory.invalidQty };
+    const [item] = await db
+      .select({ name: schema.inventoryItems.nameEn, unit: schema.inventoryItems.unit })
+      .from(schema.inventoryItems)
+      .where(and(eq(schema.inventoryItems.id, itemId), isNull(schema.inventoryItems.deletedAt)))
+      .limit(1);
+    if (!item) return { error: dict.jobs.noStock.chooseItem };
+    await db.insert(schema.jobMaterialNotes).values({ jobId, kind: "wastage", itemId, quantityMilli: qty, note, userId: user.id });
+    await audit("job.wastage", { type: "job", id: jobId, label: job.code }, { item: item.name, quantity: qty / 1000, notes: note });
+  } else if (kind === "sample") {
+    await db.insert(schema.jobMaterialNotes).values({ jobId, kind: "sample", note, userId: user.id });
+    await audit("job.sample", { type: "job", id: jobId, label: job.code }, { notes: note });
+  } else {
+    return { error: dict.jobs.noStock.chooseReason };
+  }
+
+  const fd = new FormData();
+  fd.set("lang", lang);
+  fd.set("id", jobId);
+  fd.set("to", "quality_check");
+  await setJobStatus(fd);
   return {};
 }

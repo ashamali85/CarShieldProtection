@@ -554,6 +554,31 @@ export type InventoryItem = typeof inventoryItems.$inferSelect;
 export type InventoryUnit = (typeof inventoryUnit.enumValues)[number];
 export type MovementReason = (typeof movementReason.enumValues)[number];
 
+/** Why a job reached quality check without taking material from stock. */
+export const materialNoteKind = pgEnum("material_note_kind", ["wastage", "sample"]);
+
+/**
+ * A job that used no stock: either leftover offcuts (wastage), recorded with the material and how
+ * much so wastage use can be reported, or a sample test. Stock is not changed by these.
+ */
+export const jobMaterialNotes = pgTable(
+  "job_material_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    kind: materialNoteKind("kind").notNull(),
+    itemId: uuid("item_id").references(() => inventoryItems.id, { onDelete: "set null" }),
+    /** Wastage only: how much of the item, in thousandths of its unit. */
+    quantityMilli: integer("quantity_milli"),
+    note: text("note"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("job_material_notes_job_idx").on(t.jobId), index("job_material_notes_created_idx").on(t.createdAt)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type Vehicle = typeof vehicles.$inferSelect;

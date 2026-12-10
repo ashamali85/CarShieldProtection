@@ -8,9 +8,9 @@ import type { JobStatus } from "@/db/schema";
 import { pageContext } from "@/lib/page";
 import { todayKuwait, toLocalInput } from "@/lib/dates";
 import { jobMaterials } from "@/lib/inventory";
-import { formatQty } from "@/i18n";
+import { formatQty, type Dictionary, type Locale } from "@/i18n";
 import { UUID_RE } from "@/lib/actions/helpers";
-import { addJobItem, removeJobItem, saveQcChecklist, setJobItemPrice, setJobMaterial, setJobStatus, updateJobDetails } from "@/lib/actions/jobs";
+import { addJobItem, recordNoStockAndContinue, removeJobItem, saveQcChecklist, setJobItemPrice, setJobMaterial, setJobStatus, updateJobDetails } from "@/lib/actions/jobs";
 import { jobDiscount, percentText, QC_CHECKS, qcComplete, subtotalOf } from "@/lib/pricing";
 import { assignableStaff } from "@/lib/staff";
 import { DiscountField } from "@/components/discount-field";
@@ -75,7 +75,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
   const { job, customer, vehicle } = row;
 
   const blocked = (await searchParams).blocked;
-  const [items, [invoice], warranties, services, staff, stockItems, [qcBy]] = await Promise.all([
+  const [items, [invoice], warranties, services, staff, stockItems, [qcBy], materialNotes] = await Promise.all([
     db.select().from(schema.jobItems).where(eq(schema.jobItems.jobId, id)).orderBy(schema.jobItems.nameEn),
     db.select().from(schema.invoices).where(eq(schema.invoices.jobId, id)).limit(1),
     db.select().from(schema.warranties).where(eq(schema.warranties.jobId, id)).orderBy(schema.warranties.code),
@@ -89,10 +89,18 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
       ? db
           .select({ id: schema.inventoryItems.id, nameEn: schema.inventoryItems.nameEn, nameAr: schema.inventoryItems.nameAr, unit: schema.inventoryItems.unit })
           .from(schema.inventoryItems)
-          .where(eq(schema.inventoryItems.active, true))
+          .where(and(eq(schema.inventoryItems.active, true), isNull(schema.inventoryItems.deletedAt)))
           .orderBy(schema.inventoryItems.nameEn)
       : Promise.resolve([]),
     job.qcCheckedBy ? db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, job.qcCheckedBy)).limit(1) : Promise.resolve([]),
+    // Wastage (offcuts) or sample test recorded instead of stock.
+    db
+      .select({ note: schema.jobMaterialNotes, item: schema.inventoryItems, by: schema.users.name })
+      .from(schema.jobMaterialNotes)
+      .leftJoin(schema.inventoryItems, eq(schema.inventoryItems.id, schema.jobMaterialNotes.itemId))
+      .leftJoin(schema.users, eq(schema.users.id, schema.jobMaterialNotes.userId))
+      .where(eq(schema.jobMaterialNotes.jobId, id))
+      .orderBy(schema.jobMaterialNotes.createdAt),
   ]);
   const paid = invoice
     ? Number((await db.select({ v: sum(schema.payments.amountFils) }).from(schema.payments).where(eq(schema.payments.invoiceId, invoice.id)))[0]?.v ?? 0)
@@ -110,7 +118,8 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
   const stillBlocked =
     (blocked === "checklist" && job.status === "quality_check" && !qcComplete(job.qcChecks)) ||
     ((blocked === "noInvoice" || blocked === "unpaid") && job.status === "completed" && invoice?.status !== "paid") ||
-    (blocked === "overpaid" && !closed);
+    (blocked === "overpaid" && !closed) ||
+    (blocked === "materials" && job.status === "in_progress");
   const blockedText = !stillBlocked
     ? null
     : blocked === "noInvoice" && invoice
@@ -123,11 +132,15 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
           ? t.jobs.blocked.unpaid.replace("{amount}", formatMoney(Math.max((invoice?.totalFils ?? 0) - paid, 0), lang))
           : blocked === "overpaid"
             ? t.jobs.blocked.overpaid
-            : null;
+            : blocked === "materials"
+              ? t.jobs.blocked.materials
+              : null;
   const today = todayKuwait();
   const name = (i: { nameEn: string; nameAr: string }) => (lang === "ar" ? i.nameAr : i.nameEn);
   const started = !!job.startedAt && job.status !== "cancelled";
   const materials = job.status === "cancelled" ? [] : await jobMaterials(job.id, started);
+  // Asked for after "Send to quality check" found no material: a stock item, wastage or a sample test.
+  const askNoStock = blocked === "materials" && job.status === "in_progress" && canManage && materials.length === 0 && materialNotes.length === 0;
 
   return (
     <>
@@ -152,7 +165,10 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
         ))}
       />
 
-      {blockedText && (
+      {askNoStock && (
+        <NoStockPanel lang={lang} t={t} jobId={job.id} items={stockItems.map((x) => ({ id: x.id, label: `${name(x)} (${t.inventory.units[x.unit]})` }))} />
+      )}
+      {blockedText && !askNoStock && (
         <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           <span>{blockedText}</span>
           <span className="flex items-center gap-4">
@@ -332,7 +348,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
             </section>
           ) : null}
 
-          {(materials.length > 0 || editMaterials) && (
+          {(materials.length > 0 || editMaterials || materialNotes.length > 0) && (
             <section className="card">
               <div className="border-b border-line px-4 py-3 sm:px-6">
                 <h2 className="section-title">{started ? t.inventory.jobMaterialsUsed : t.inventory.jobMaterialsPlanned}</h2>
@@ -387,6 +403,27 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
                   );
                 })}
               </ul>
+              {materialNotes.length > 0 && (
+                <ul className="border-t border-line">
+                  {materialNotes.map(({ note: n, item, by }) => (
+                    <li key={n.id} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3 text-sm last:border-b-0 sm:px-6">
+                      <span>
+                        <span className="badge me-2 bg-amber-100 text-amber-900">{n.kind === "wastage" ? t.jobs.noStock.wastageUsed : t.jobs.noStock.sampleTest}</span>
+                        {item && name(item)}
+                        {n.note && <span className="block text-xs text-muted">{n.note}</span>}
+                      </span>
+                      <span className="text-muted">
+                        {n.quantityMilli != null && item && (
+                          <span className="num me-2 font-medium text-ink">
+                            {formatQty(n.quantityMilli, lang)} {t.inventory.units[item.unit]}
+                          </span>
+                        )}
+                        {by}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {editMaterials && stockItems.length > 0 && (
                 <ActionForm action={setJobMaterial} hidden={{ lang, jobId: job.id }} className="flex flex-wrap gap-2 border-t border-line px-4 py-4 sm:px-6">
                   <label htmlFor="add-material" className="sr-only">
@@ -550,5 +587,67 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
         </aside>
       </div>
     </>
+  );
+}
+
+/** Shown when a job is sent to quality check with no material recorded: wastage used, or a sample test. */
+function NoStockPanel({ lang, t, jobId, items }: { lang: Locale; t: Dictionary; jobId: string; items: { id: string; label: string }[] }) {
+  const N = t.jobs.noStock;
+  return (
+    <section role="alert" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="font-semibold">{N.title}</h2>
+        <Link href={`/${lang}/jobs/${jobId}`} className="px-1 text-lg leading-none" aria-label={t.common.close}>
+          ×
+        </Link>
+      </div>
+      <p className="mt-1">{N.body}</p>
+      <ActionForm action={recordNoStockAndContinue} hidden={{ lang, jobId }} className="group mt-4 space-y-4">
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(["wastage", "sample"] as const).map((k) => (
+            <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border border-amber-200 bg-white p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
+              <input type="radio" name="kind" value={k} id={`ns-${k}`} required className="mt-0.5 accent-brand-600" />
+              <span>
+                <span className="block font-medium">{k === "wastage" ? N.wastage : N.sample}</span>
+                <span className="block text-xs text-muted">{k === "wastage" ? N.wastageHint : N.sampleHint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {/* Wastage: which material and how much (stock is not changed). */}
+        <div className="hidden gap-3 group-has-[#ns-wastage:checked]:grid sm:grid-cols-[1fr_10rem]">
+          <div>
+            <label htmlFor="ns-item" className="label">
+              {N.item}
+            </label>
+            <select id="ns-item" name="itemId" defaultValue="" className="input">
+              <option value="" disabled>
+                {t.jobs.materialsEdit.choose}
+              </option>
+              {items.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ns-qty" className="label">
+              {N.quantity}
+            </label>
+            <input id="ns-qty" name="quantity" inputMode="decimal" dir="ltr" placeholder="0" className="input num text-end" />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="ns-note" className="label">
+            {N.note} <span className="font-normal text-muted">({t.common.optional})</span>
+          </label>
+          <input id="ns-note" name="note" maxLength={500} className="input" />
+        </div>
+        <SubmitButton className="btn-primary" pendingLabel={t.common.saving}>
+          {N.proceed}
+        </SubmitButton>
+      </ActionForm>
+    </section>
   );
 }

@@ -31,10 +31,11 @@ export function UserTabs({ lang, t, current, users, roles }: { lang: Locale; t: 
 }
 
 /** Items · Purchases & counts tabs under Inventory. */
-export function InventoryTabs({ lang, t, current }: { lang: Locale; t: Dictionary; current: "items" | "movements" }) {
+export function InventoryTabs({ lang, t, current }: { lang: Locale; t: Dictionary; current: "items" | "movements" | "wastage" }) {
   const tabs = [
     { href: `/${lang}/inventory`, label: t.inventory.itemsTab, exact: true },
     { href: `/${lang}/inventory/movements`, label: t.inventory.movementsTab },
+    { href: `/${lang}/inventory/wastage`, label: t.inventory.wastageTab },
   ];
-  return <TabsView tabs={tabs} label={t.inventory.title} pathname={current === "items" ? `/${lang}/inventory` : `/${lang}/inventory/movements`} />;
+  return <TabsView tabs={tabs} label={t.inventory.title} pathname={current === "items" ? `/${lang}/inventory` : `/${lang}/inventory/${current}`} />;
 }
