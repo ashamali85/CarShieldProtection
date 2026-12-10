@@ -239,6 +239,7 @@ const en = {
     removeService: "Remove",
     materialsEdit: {
       hint: "Update each quantity to what was actually used before sending the car to quality check. Stock adjusts automatically.",
+      hintAfter: "Admin correction: change any quantity to what was actually used. Stock adjusts automatically.",
       used: "Used",
       update: "Update",
       add: "Add material",

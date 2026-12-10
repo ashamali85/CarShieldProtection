@@ -9,6 +9,7 @@ import type { ActionState } from "@/components/forms";
 import type { Db } from "@/db";
 import type { Job, JobStatus } from "@/db/schema";
 import { todayKuwait } from "@/lib/dates";
+import { materialsEditable } from "@/lib/job-rules";
 import { clampJobStock, consumeJobItems, jobMaterialUse, moveStock, restoreJobStock } from "@/lib/inventory";
 import { jobDiscount, parsePercent, QC_CHECKS, qcComplete, subtotalOf, type DiscountInput } from "@/lib/pricing";
 import { formatMoney } from "@/i18n";
@@ -177,7 +178,9 @@ export async function updateJobDetails(_: ActionState, formData: FormData): Prom
   if (!UUID_RE.test(id)) return { error: dict.common.errorGeneric };
   const db = await getDb();
   const { job, invoice } = await loadJob(db, id);
-  if (!job || job.status === "cancelled" || job.status === "delivered") return { error: dict.common.errorGeneric };
+  // Delivered jobs: only an Admin may still correct the technician, date and notes (never the discount).
+  if (!job || job.status === "cancelled" || (job.status === "delivered" && !user.isAdmin)) return { error: dict.common.errorGeneric };
+  if (job.status === "delivered" && formData.has("discountType")) return { error: dict.jobs.lockedInvoiced };
 
   // The discount is only on the form when it may be changed; a stale form can't change it after invoicing.
   const changeDiscount = formData.has("discountType");
@@ -402,7 +405,7 @@ export async function setJobMaterial(_: ActionState, formData: FormData): Promis
   if (!UUID_RE.test(jobId) || !UUID_RE.test(itemId) || qty === null || qty < 0) return { error: t(lang).jobs.materialsEdit.invalid };
   const db = await getDb();
   const { job } = await loadJob(db, jobId);
-  if (!job || job.status !== "in_progress") return { error: t(lang).common.errorGeneric };
+  if (!job || !materialsEditable(user, job.status)) return { error: t(lang).common.errorGeneric };
   const [item] = await db
     .select({ id: schema.inventoryItems.id, active: schema.inventoryItems.active, name: schema.inventoryItems.nameEn })
     .from(schema.inventoryItems)

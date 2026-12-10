@@ -9,6 +9,7 @@ import { pageContext } from "@/lib/page";
 import { todayKuwait, toLocalInput } from "@/lib/dates";
 import { jobMaterials } from "@/lib/inventory";
 import { formatQty, type Dictionary, type Locale } from "@/i18n";
+import { materialsEditable } from "@/lib/job-rules";
 import { UUID_RE } from "@/lib/actions/helpers";
 import { addJobItem, recordNoStockAndContinue, removeJobItem, saveQcChecklist, setJobItemPrice, setJobMaterial, setJobStatus, updateJobDetails } from "@/lib/actions/jobs";
 import { jobDiscount, percentText, QC_CHECKS, qcComplete, subtotalOf } from "@/lib/pricing";
@@ -85,7 +86,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
       .where(and(eq(schema.services.active, true), isNull(schema.services.deletedAt)))
       .orderBy(schema.services.nameEn),
     assignableStaff(db),
-    job.status === "in_progress"
+    canManage && materialsEditable(user, job.status)
       ? db
           .select({ id: schema.inventoryItems.id, nameEn: schema.inventoryItems.nameEn, nameAr: schema.inventoryItems.nameAr, unit: schema.inventoryItems.unit })
           .from(schema.inventoryItems)
@@ -113,7 +114,9 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
   // Once invoiced, services and the discount need the "change invoiced jobs" permission.
   const editable = canManage && !closed && (!invoice || (invoice.status !== "void" && can(user, "invoices.adjust")));
   const lockedByInvoice = canManage && !closed && !!invoice && !editable;
-  const editMaterials = canManage && job.status === "in_progress";
+  const editMaterials = canManage && materialsEditable(user, job.status);
+  // A delivered job: an Admin can still correct its technician, date and notes.
+  const adminAfterClose = user.isAdmin && job.status === "delivered";
   // A notice from a refused action, shown only while the problem still stands.
   const stillBlocked =
     (blocked === "checklist" && job.status === "quality_check" && !qcComplete(job.qcChecks)) ||
@@ -137,7 +140,8 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
               : null;
   const today = todayKuwait();
   const name = (i: { nameEn: string; nameAr: string }) => (lang === "ar" ? i.nameAr : i.nameEn);
-  const started = !!job.startedAt && job.status !== "cancelled";
+  // Work has begun once it was started or has moved past "in progress" (older jobs may lack the start time).
+  const started = job.status !== "cancelled" && (!!job.startedAt || ["in_progress", "quality_check", "completed", "delivered"].includes(job.status));
   const materials = job.status === "cancelled" ? [] : await jobMaterials(job.id, started);
   // Asked for after "Send to quality check" found no material: a stock item, wastage or a sample test.
   const askNoStock = blocked === "materials" && job.status === "in_progress" && canManage && materials.length === 0 && materialNotes.length === 0;
@@ -300,7 +304,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
           {!closed || job.notes || job.status === "delivered" ? (
             <section className="card card-pad">
               <h2 className="section-title mb-4">{t.jobs.details}</h2>
-              {closed || !canManage ? (
+              {(closed && !adminAfterClose) || !canManage ? (
                 <DefinitionList
                   items={[
                     { label: t.jobs.technician, value: row.technician ?? t.jobs.unassigned },
@@ -353,7 +357,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
               <div className="border-b border-line px-4 py-3 sm:px-6">
                 <h2 className="section-title">{started ? t.inventory.jobMaterialsUsed : t.inventory.jobMaterialsPlanned}</h2>
                 {!started && <p className="mt-0.5 text-sm text-muted">{t.inventory.jobMaterialsNote}</p>}
-                {editMaterials && <p className="mt-0.5 text-sm text-muted">{t.jobs.materialsEdit.hint}</p>}
+                {editMaterials && <p className="mt-0.5 text-sm text-muted">{job.status === "in_progress" ? t.jobs.materialsEdit.hint : t.jobs.materialsEdit.hintAfter}</p>}
               </div>
               <ul>
                 {materials.map((m) => {
