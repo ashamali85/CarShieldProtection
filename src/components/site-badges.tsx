@@ -4,8 +4,8 @@ import type { Locale } from "@/i18n";
 /** Only the live site runs with VERCEL_ENV=production; preview deployments and local runs are test servers. */
 export const IS_TEST_SERVER = process.env.VERCEL_ENV !== "production";
 
-/** e.g. "v1.0.0 (e390c53)": the release number, then the exact build so two sites can be told apart. */
-export const APP_VERSION = `v${pkg.version}${process.env.VERCEL_GIT_COMMIT_SHA ? ` (${process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7)})` : ""}`;
+/** e.g. "v1.0.0": the release number from package.json, raised with each release to the live site. */
+export const APP_VERSION = `v${pkg.version}`;
 
 /**
  * Shown on every page of both sites: the version in the bottom corner and, away from the live site,
@@ -25,7 +25,7 @@ export function SiteBadges({ lang }: { lang: Locale }) {
       <span
         dir="ltr"
         // The corner away from the sidebar: bottom right in English, bottom left in Arabic.
-        className={`no-print pointer-events-none fixed bottom-1 z-[100] rounded bg-white/90 px-1.5 py-0.5 text-[11px] leading-none text-muted ${lang === "ar" ? "left-2" : "right-2"}`}
+        className={`no-print pointer-events-none fixed bottom-1 z-[100] rounded bg-white/90 px-2 py-1 text-sm leading-none font-bold text-ink ${lang === "ar" ? "left-2" : "right-2"}`}
       >
         {APP_VERSION}
       </span>
