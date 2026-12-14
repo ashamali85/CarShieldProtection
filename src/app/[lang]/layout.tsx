@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { lang as langParam } from "next/root-params";
 import { dir, getDictionary, isLocale, locales } from "@/i18n";
 import { BRAND } from "@/components/logo";
+import { SiteBadges } from "@/components/site-badges";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/readex-pro";
 import "../globals.css";
@@ -29,7 +30,10 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
 
   return (
     <html lang={lang} dir={dir(lang)} className="h-full antialiased">
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        {children}
+        <SiteBadges lang={lang} />
+      </body>
     </html>
   );
 }
