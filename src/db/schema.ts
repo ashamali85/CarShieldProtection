@@ -411,6 +411,8 @@ export const payments = pgTable(
     receivedBy: uuid("received_by").references(() => users.id, {
       onDelete: "set null",
     }),
+    /** The money account the payment went into. */
+    accountId: uuid("account_id").references(() => glAccounts.id, { onDelete: "restrict" }),
     paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("payments_invoice_idx").on(t.invoiceId)],
@@ -889,6 +891,8 @@ export const expenses = pgTable(
     method: paymentMethod("method").notNull(),
     vendor: text("vendor"),
     reference: text("reference"),
+    /** The money account it was paid from. */
+    accountId: uuid("account_id").references(() => glAccounts.id, { onDelete: "restrict" }),
     /** Set when this is a payment against a recurring contract (e.g. rent); the P&L uses the contract's accrual instead. */
     contractId: uuid("contract_id").references(() => recurringCosts.id, {
       onDelete: "restrict",
@@ -957,6 +961,8 @@ export const cashEntries = pgTable(
     amountFils: integer("amount_fils").notNull(),
     method: paymentMethod("method").notNull(),
     description: text("description"),
+    /** The money account it went into or came out of. */
+    accountId: uuid("account_id").references(() => glAccounts.id, { onDelete: "restrict" }),
     createdById: uuid("created_by_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -980,6 +986,8 @@ export const financeSettings = pgTable("finance_settings", {
 // ─────────────────────────── General ledger ───────────────────────────
 
 export const glAccountType = pgEnum("gl_account_type", ["asset", "liability", "equity", "revenue", "expense"]);
+/** Set on accounts that hold money. "clearing" is money customers have paid that has not reached the bank yet (KNET, card and Link settlements). */
+export const moneyKind = pgEnum("money_kind", ["bank", "cash", "petty_cash", "prepaid_card", "credit_card", "clearing"]);
 
 /** The chart of accounts. Codes: 1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx revenue, 5xxx–6xxx expenses. */
 export const glAccounts = pgTable("gl_accounts", {
@@ -990,6 +998,8 @@ export const glAccounts = pgTable("gl_accounts", {
   type: glAccountType("type").notNull(),
   /** Set on the accounts the app posts to by itself (receivables, inventory, …); those can be renamed but not removed. */
   systemKey: text("system_key").unique(),
+  /** What kind of money account this is; empty for every other account. */
+  moneyKind: moneyKind("money_kind"),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -1046,6 +1056,51 @@ export const journalLines = pgTable(
   ],
 );
 
+/** A partner (owner) of the business. Money put in goes to the capital account; drawings and profit shares go to the current account. */
+export const partners = pgTable("partners", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  nameAr: text("name_ar").notNull(),
+  /** Ownership in hundredths of a percent (2500 = 25%). */
+  ownershipBp: integer("ownership_bp").notNull(),
+  capitalAccountId: uuid("capital_account_id")
+    .notNull()
+    .references(() => glAccounts.id, { onDelete: "restrict" }),
+  currentAccountId: uuid("current_account_id")
+    .notNull()
+    .references(() => glAccounts.id, { onDelete: "restrict" }),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** Which partner(s) a capital or drawing entry belongs to, and how much each (one entry can be split between partners). */
+export const cashEntryShares = pgTable(
+  "cash_entry_shares",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cashEntryId: uuid("cash_entry_id")
+      .notNull()
+      .references(() => cashEntries.id, { onDelete: "cascade" }),
+    partnerId: uuid("partner_id")
+      .notNull()
+      .references(() => partners.id, { onDelete: "restrict" }),
+    amountFils: integer("amount_fils").notNull(),
+  },
+  (t) => [uniqueIndex("cash_entry_shares_entry_partner_uq").on(t.cashEntryId, t.partnerId)],
+);
+
+/** The money account each payment method normally lands in or leaves from (e.g. KNET → payments on the way). */
+export const paymentMethodAccounts = pgTable("payment_method_accounts", {
+  method: paymentMethod("method").primaryKey(),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => glAccounts.id, { onDelete: "restrict" }),
+});
+
+export type Partner = typeof partners.$inferSelect;
+export type MoneyKind = (typeof moneyKind.enumValues)[number];
 export type GlAccount = typeof glAccounts.$inferSelect;
 export type GlAccountType = (typeof glAccountType.enumValues)[number];
 export type JournalEntry = typeof journalEntries.$inferSelect;
