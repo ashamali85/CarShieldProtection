@@ -16,6 +16,7 @@ import { ShareBars } from "@/components/finance/month-chart";
 import { RowDelete } from "@/components/finance/row-delete";
 import { ExportButtons } from "@/components/finance/export-buttons";
 import { can } from "@/lib/auth";
+import { moneyAccounts } from "@/lib/posting";
 
 export default function ExpensesPage(props: PageProps<"/[lang]/finance/expenses">) {
   return (
@@ -43,6 +44,7 @@ async function Expenses({ params, searchParams }: PageProps<"/[lang]/finance/exp
       .orderBy(desc(schema.expenses.date), desc(schema.expenses.createdAt)),
     pickerYears(db, +today.slice(0, 4)),
   ]);
+  const accounts = canManage ? await moneyAccounts(db, { activeOnly: true }) : [];
   const byId = new Map(categories.map((c) => [c.id, c]));
   const name = (id: string) => {
     const c = byId.get(id);
@@ -157,7 +159,7 @@ async function Expenses({ params, searchParams }: PageProps<"/[lang]/finance/exp
           {canManage && (
             <section className="card card-pad">
               <h2 className="section-title mb-4">{X.add}</h2>
-              <ExpenseForm lang={lang} t={t} categories={categories} today={today >= period.from && today <= period.to ? today : period.from} />
+              <ExpenseForm lang={lang} t={t} categories={categories} accounts={accounts} today={today >= period.from && today <= period.to ? today : period.from} />
             </section>
           )}
           <section className="card card-pad">

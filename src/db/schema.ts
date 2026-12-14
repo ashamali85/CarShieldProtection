@@ -1099,6 +1099,31 @@ export const paymentMethodAccounts = pgTable("payment_method_accounts", {
     .references(() => glAccounts.id, { onDelete: "restrict" }),
 });
 
+/** Money moved between two of the business's own accounts (bank to petty cash, card settlements reaching the bank, …). */
+export const transfers = pgTable(
+  "transfers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    date: date("date").notNull(),
+    fromAccountId: uuid("from_account_id")
+      .notNull()
+      .references(() => glAccounts.id, { onDelete: "restrict" }),
+    toAccountId: uuid("to_account_id")
+      .notNull()
+      .references(() => glAccounts.id, { onDelete: "restrict" }),
+    amountFils: integer("amount_fils").notNull(),
+    description: text("description"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("transfers_date_idx").on(t.date)],
+);
+
+export type Transfer = typeof transfers.$inferSelect;
 export type Partner = typeof partners.$inferSelect;
 export type MoneyKind = (typeof moneyKind.enumValues)[number];
 export type GlAccount = typeof glAccounts.$inferSelect;

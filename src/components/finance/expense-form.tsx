@@ -1,6 +1,7 @@
 import { PAYMENT_METHODS } from "@/lib/payment-methods";
 import type { Dictionary, Locale } from "@/i18n";
-import type { Expense, ExpenseCategory } from "@/db/schema";
+import type { Expense, ExpenseCategory, GlAccount } from "@/db/schema";
+import { AccountSelect } from "@/components/finance/account-select";
 import { saveExpense } from "@/lib/actions/finance";
 import { ActionForm, Field, SubmitButton } from "@/components/forms";
 import { PeriodFields } from "@/components/finance/period-fields";
@@ -9,6 +10,7 @@ export function ExpenseForm({
   lang,
   t,
   categories,
+  accounts,
   today,
   expense,
   back,
@@ -16,6 +18,8 @@ export function ExpenseForm({
   lang: Locale;
   t: Dictionary;
   categories: ExpenseCategory[];
+  /** Money accounts the expense can be paid from. */
+  accounts: GlAccount[];
   today: string;
   expense?: Expense;
   back?: string;
@@ -64,6 +68,7 @@ export function ExpenseForm({
         </div>
         <Field label={X.vendor} name="vendor" defaultValue={e?.vendor ?? ""} optionalLabel={t.common.optional} />
       </div>
+      <AccountSelect label={t.finance.bank.paidFrom} hint={t.finance.bank.accountHint} accounts={accounts} lang={lang} defaultValue={e?.accountId} auto={t.finance.bank.auto} />
       <Field label={X.reference} name="reference" dir="ltr" defaultValue={e?.reference ?? ""} optionalLabel={t.common.optional} />
       {!e?.contractId && <PeriodFields from={e?.periodFrom} to={e?.periodTo} labels={{ period: X.period, hint: X.periodHint, from: X.periodFrom, to: X.periodTo }} />}
       <div className="flex gap-2">

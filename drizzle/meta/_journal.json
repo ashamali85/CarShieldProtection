@@ -169,6 +169,13 @@
       "when": 1797281179940,
       "tag": "0023_money_accounts_partners",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797281973529,
+      "tag": "0024_transfers",
+      "breakpoints": true
     }
   ]
 }

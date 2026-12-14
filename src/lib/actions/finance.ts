@@ -12,6 +12,7 @@ import { addDaysIso } from "@/lib/hr";
 import { kwdToFils, langFrom, optStr, str, t, UUID_RE } from "./helpers";
 import { audit, changes } from "@/lib/audit";
 import { nextAccountCode } from "@/lib/ledger";
+import { resolveMoneyAccount, resyncCategories, syncLedger } from "@/lib/posting";
 
 async function contractName(id: string) {
   const db = await getDb();
@@ -64,7 +65,9 @@ export async function saveExpense(_: ActionState, fd: FormData): Promise<ActionS
     periodTo = str(fd, "periodTo");
     if (!DATE.test(periodFrom) || !DATE.test(periodTo) || periodTo < periodFrom || periodTo > addDaysIso(periodFrom, 5 * 366)) return { error: X.periodInvalid };
   }
-  const values = { date, categoryId, description, amountFils: amount, method: m, vendor: optStr(fd, "vendor"), reference: optStr(fd, "reference"), periodFrom, periodTo };
+  // Paid from the chosen money account, or the usual one for the payment method.
+  const accountId = await resolveMoneyAccount(db, str(fd, "accountId"), m);
+  const values = { date, categoryId, description, amountFils: amount, method: m, vendor: optStr(fd, "vendor"), reference: optStr(fd, "reference"), periodFrom, periodTo, accountId };
   if (existing) {
     if (existing.contractId) {
       // A contract payment keeps the contract's category.
@@ -72,10 +75,12 @@ export async function saveExpense(_: ActionState, fd: FormData): Promise<ActionS
       if (c) values.categoryId = c.categoryId;
     }
     await db.update(schema.expenses).set(values).where(eq(schema.expenses.id, id));
-    await audit("expense.update", { type: "expense", id, label: description }, changes(existing, values, ["date", "categoryId", "description", "amountFils", "method", "vendor", "reference", "periodFrom", "periodTo"]));
+    await syncLedger(db, "expense", id, user.id);
+    await audit("expense.update", { type: "expense", id, label: description }, changes(existing, values, ["date", "categoryId", "description", "amountFils", "method", "vendor", "reference", "periodFrom", "periodTo", "accountId"]));
     redirect(back(fd, lang, `/${lang}/finance/expenses`));
   }
   const [row] = await db.insert(schema.expenses).values({ ...values, createdById: user.id }).returning({ id: schema.expenses.id });
+  await syncLedger(db, "expense", row.id, user.id);
   await audit("expense.create", { type: "expense", id: row.id, label: description }, { amountFils: amount, method: m, date, vendor: values.vendor });
   refresh();
   return undefined;
@@ -83,11 +88,13 @@ export async function saveExpense(_: ActionState, fd: FormData): Promise<ActionS
 
 export async function deleteExpense(_: ActionState, fd: FormData): Promise<ActionState> {
   const lang = langFrom(fd);
-  await requirePermission(lang, "finance.manage");
+  const user = await requirePermission(lang, "finance.manage");
   const id = str(fd, "id");
   if (!UUID_RE.test(id)) return undefined;
   const db = await getDb();
   const gone = await db.delete(schema.expenses).where(eq(schema.expenses.id, id)).returning();
+  // The record is gone, so its ledger entry is reversed.
+  if (gone[0]) await syncLedger(db, "expense", id, user.id);
   if (gone[0]) await audit("expense.delete", { type: "expense", label: gone[0].description }, { amountFils: gone[0].amountFils, date: gone[0].date });
   refresh();
   return undefined;
@@ -102,7 +109,22 @@ export async function saveCashEntry(_: ActionState, fd: FormData): Promise<Actio
   const m = method(fd);
   if (!DATE.test(date) || !kind || !amount || !m) return { error: t(lang).finance.money.invalid };
   const db = await getDb();
-  await db.insert(schema.cashEntries).values({ date, kind, amountFils: amount, method: m, description: optStr(fd, "description"), createdById: user.id });
+  // Capital and withdrawals belong to a partner (once partners are set up).
+  const partnerId = str(fd, "partnerId");
+  const ownerKind = kind === "capital_in" || kind === "owner_drawing";
+  let partner: { id: string } | undefined;
+  if (ownerKind) {
+    const partners = await db.select({ id: schema.partners.id }).from(schema.partners).where(eq(schema.partners.active, true));
+    partner = partners.find((p) => p.id === partnerId);
+    if (partners.length > 0 && !partner) return { error: t(lang).finance.money.partnerRequired };
+  }
+  const accountId = await resolveMoneyAccount(db, str(fd, "accountId"), m);
+  const [entry] = await db
+    .insert(schema.cashEntries)
+    .values({ date, kind, amountFils: amount, method: m, description: optStr(fd, "description"), createdById: user.id, accountId })
+    .returning({ id: schema.cashEntries.id });
+  if (partner) await db.insert(schema.cashEntryShares).values({ cashEntryId: entry.id, partnerId: partner.id, amountFils: amount });
+  await syncLedger(db, "cash", entry.id, user.id);
   await audit("cash.create", { type: "cash", label: t("en").finance.money.kinds[kind] }, { kind, amountFils: amount, method: m, date, description: optStr(fd, "description") });
   refresh();
   return undefined;
@@ -110,11 +132,12 @@ export async function saveCashEntry(_: ActionState, fd: FormData): Promise<Actio
 
 export async function deleteCashEntry(_: ActionState, fd: FormData): Promise<ActionState> {
   const lang = langFrom(fd);
-  await requirePermission(lang, "finance.manage");
+  const user = await requirePermission(lang, "finance.manage");
   const id = str(fd, "id");
   if (!UUID_RE.test(id)) return undefined;
   const db = await getDb();
   const gone = await db.delete(schema.cashEntries).where(eq(schema.cashEntries.id, id)).returning();
+  if (gone[0]) await syncLedger(db, "cash", id, user.id);
   if (gone[0]) await audit("cash.delete", { type: "cash", label: gone[0].description ?? gone[0].kind }, { kind: gone[0].kind, amountFils: gone[0].amountFils, date: gone[0].date });
   refresh();
   return undefined;
@@ -139,7 +162,7 @@ export async function saveFinanceSettings(_: ActionState, fd: FormData): Promise
 
 export async function saveExpenseCategory(_: ActionState, fd: FormData): Promise<ActionState> {
   const lang = langFrom(fd);
-  await requirePermission(lang, "finance.manage");
+  const user = await requirePermission(lang, "finance.manage");
   const S = t(lang).finance.settings;
   const id = str(fd, "id");
   const nameEn = str(fd, "nameEn");
@@ -159,10 +182,28 @@ export async function saveExpenseCategory(_: ActionState, fd: FormData): Promise
     if (used) return { error: S.usedByContract };
   }
   if (UUID_RE.test(id)) {
-    await db.update(schema.expenseCategories).set({ nameEn, nameAr, kind, active: fd.get("active") === "on" }).where(eq(schema.expenseCategories.id, id));
-    // Its own expense account (never a shared built-in one) follows the new name.
-    const [cat] = await db.select({ accountId: schema.expenseCategories.accountId }).from(schema.expenseCategories).where(eq(schema.expenseCategories.id, id)).limit(1);
-    if (cat?.accountId) await db.update(schema.glAccounts).set({ nameEn, nameAr }).where(and(eq(schema.glAccounts.id, cat.accountId), isNull(schema.glAccounts.systemKey)));
+    const [before] = await db.select({ accountId: schema.expenseCategories.accountId, nameEn: schema.expenseCategories.nameEn }).from(schema.expenseCategories).where(eq(schema.expenseCategories.id, id)).limit(1);
+    if (!before) return { error: S.invalid };
+    // The ledger account its expenses post to. Left alone when the form does not send one.
+    let accountId = before.accountId;
+    const wanted = str(fd, "accountId");
+    if (UUID_RE.test(wanted) && wanted !== before.accountId) {
+      const [a] = await db.select({ id: schema.glAccounts.id }).from(schema.glAccounts).where(and(eq(schema.glAccounts.id, wanted), eq(schema.glAccounts.active, true))).limit(1);
+      if (!a) return { error: S.invalid };
+      accountId = a.id;
+    }
+    await db.update(schema.expenseCategories).set({ nameEn, nameAr, kind, active: fd.get("active") === "on", accountId }).where(eq(schema.expenseCategories.id, id));
+    if (accountId !== before.accountId) {
+      // Every expense already recorded in this category moves to the new account.
+      await resyncCategories(db, [id], user.id);
+    } else if (accountId) {
+      // An expense account created for this category alone follows the category's new name.
+      const [own] = await db
+        .select({ id: schema.glAccounts.id })
+        .from(schema.glAccounts)
+        .where(and(eq(schema.glAccounts.id, accountId), isNull(schema.glAccounts.systemKey), isNull(schema.glAccounts.moneyKind), eq(schema.glAccounts.type, "expense"), eq(schema.glAccounts.nameEn, before.nameEn)));
+      if (own) await db.update(schema.glAccounts).set({ nameEn, nameAr }).where(eq(schema.glAccounts.id, own.id));
+    }
     await audit("finance.category", { type: "category", id, label: nameEn }, { kind, active: fd.get("active") === "on" });
   } else {
     const code = `${nameEn.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "cat"}_${Date.now().toString(36)}`;
@@ -300,7 +341,8 @@ export async function recordContractPayment(_: ActionState, fd: FormData): Promi
   const db = await getDb();
   const [c] = await db.select().from(schema.recurringCosts).where(eq(schema.recurringCosts.id, contractId)).limit(1);
   if (!c) return { error: T.contracts.paymentInvalid };
-  await db.insert(schema.expenses).values({
+  const [paid] = await db.insert(schema.expenses).values({
+    accountId: await resolveMoneyAccount(db, str(fd, "accountId"), m),
     date,
     categoryId: c.categoryId,
     description: optStr(fd, "description") ?? T.expenses.contractPayment.replace("{name}", c.name),
@@ -310,7 +352,8 @@ export async function recordContractPayment(_: ActionState, fd: FormData): Promi
     reference: optStr(fd, "reference"),
     contractId,
     createdById: user.id,
-  });
+  }).returning({ id: schema.expenses.id });
+  await syncLedger(db, "expense", paid.id, user.id);
   await audit("contract.payment", { type: "contract", id: contractId, label: c.name }, { amountFils: amount, method: m, date });
   refresh();
   return undefined;

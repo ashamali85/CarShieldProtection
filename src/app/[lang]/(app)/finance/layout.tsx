@@ -24,6 +24,7 @@ export default async function FinanceLayout({ children }: LayoutProps<"/[lang]/f
     { href: `${base}/expenses`, label: T.tabs.expenses },
     { href: `${base}/contracts`, label: T.tabs.contracts },
     { href: `${base}/money`, label: T.tabs.money },
+    { href: `${base}/bank`, label: T.tabs.bank },
     { href: `${base}/accounts`, label: T.tabs.accounts },
     { href: `${base}/trial-balance`, label: T.tabs.trialBalance },
     { href: `${base}/ledger`, label: T.tabs.ledger },

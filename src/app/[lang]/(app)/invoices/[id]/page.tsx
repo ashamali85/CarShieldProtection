@@ -16,6 +16,8 @@ import { InvoiceDocument } from "@/components/invoice-document";
 import { headers } from "next/headers";
 import { fillTemplate } from "@/lib/whatsapp";
 import { WhatsAppSend } from "@/components/whatsapp-send";
+import { moneyAccounts } from "@/lib/posting";
+import { AccountSelect } from "@/components/finance/account-select";
 
 export default function InvoicePage(props: PageProps<"/[lang]/invoices/[id]">) {
   return (
@@ -51,6 +53,7 @@ async function InvoiceDetail({ params, searchParams }: PageProps<"/[lang]/invoic
       .where(eq(schema.payments.invoiceId, id))
       .orderBy(schema.payments.paidAt),
   ]);
+  const accounts = await moneyAccounts(db, { activeOnly: true });
   const paid = payments.reduce((a, p) => a + p.payment.amountFils, 0);
   const balance = invoice.totalFils - paid;
   const justPaid = first((await searchParams).paid) === "1";
@@ -120,6 +123,7 @@ async function InvoiceDetail({ params, searchParams }: PageProps<"/[lang]/invoic
                     ))}
                   </select>
                 </div>
+                <AccountSelect label={t.finance.bank.receivedInto} accounts={accounts} lang={lang} auto={t.finance.bank.auto} />
                 <Field label={t.invoices.reference} name="reference" dir="ltr" optionalLabel={t.common.optional} />
                 <SubmitButton className="btn-primary w-full" pendingLabel={t.common.saving}>
                   {t.invoices.recordPayment}

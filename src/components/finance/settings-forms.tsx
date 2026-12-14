@@ -18,8 +18,12 @@ type Text = {
   nameAr: string;
   kind: string;
   addCategory: string;
+  postsTo: string;
   kinds: { operating: string; asset: string };
 };
+
+/** A ledger account offered in the category form. */
+export type AccountOption = { id: string; label: string };
 
 export function OpeningForm({ lang, cash, date, text }: { lang: string; cash: number; date: string; text: Text }) {
   const [saved, setSaved] = useState(false);
@@ -48,9 +52,9 @@ export function OpeningForm({ lang, cash, date, text }: { lang: string; cash: nu
   );
 }
 
-export type CategoryRow = { id: string; nameEn: string; nameAr: string; kind: "operating" | "asset"; active: boolean };
+export type CategoryRow = { id: string; nameEn: string; nameAr: string; kind: "operating" | "asset"; active: boolean; accountId: string | null };
 
-function CategoryFields({ row, text }: { row?: CategoryRow; text: Text }) {
+function CategoryFields({ row, text, accounts }: { row?: CategoryRow; text: Text; accounts?: AccountOption[] }) {
   const id = row?.id ?? "new";
   return (
     <div className="grid gap-3 sm:grid-cols-3">
@@ -65,6 +69,21 @@ function CategoryFields({ row, text }: { row?: CategoryRow; text: Text }) {
           <option value="asset">{text.kinds.asset}</option>
         </select>
       </div>
+      {row && accounts && (
+        <div className="sm:col-span-3">
+          <label htmlFor={`account-${id}`} className="label">
+            {text.postsTo}
+          </label>
+          <select id={`account-${id}`} name="accountId" defaultValue={row.accountId ?? ""} className="input">
+            {!row.accountId && <option value="">—</option>}
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {row && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="active" defaultChecked={row.active} className="size-4 accent-brand-600" />
@@ -75,7 +94,7 @@ function CategoryFields({ row, text }: { row?: CategoryRow; text: Text }) {
   );
 }
 
-export function CategoryItem({ lang, row, title, text }: { lang: string; row: CategoryRow; title: string; text: Text }) {
+export function CategoryItem({ lang, row, title, text, accounts, accountLabel }: { lang: string; row: CategoryRow; title: string; text: Text; accounts: AccountOption[]; accountLabel?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <li className={`border-b border-line px-4 py-3 last:border-b-0 sm:px-6 ${row.active ? "" : "text-muted"}`}>
@@ -84,6 +103,7 @@ export function CategoryItem({ lang, row, title, text }: { lang: string; row: Ca
           <span className="block font-medium">{title}</span>
           <span className="block text-xs text-muted">
             {text.kinds[row.kind]}
+            {accountLabel && ` · ${accountLabel}`}
             {!row.active && ` · ${text.inactive}`}
           </span>
         </span>
@@ -95,7 +115,7 @@ export function CategoryItem({ lang, row, title, text }: { lang: string; row: Ca
       </div>
       {open && (
         <ActionForm action={saveExpenseCategory} hidden={{ lang, id: row.id }} resetOnSuccess={false} onSuccess={() => setOpen(false)} className="mt-3 space-y-3">
-          <CategoryFields row={row} text={text} />
+          <CategoryFields row={row} text={text} accounts={accounts} />
           <div className="flex gap-2">
             <SubmitButton pendingLabel={text.saving}>{text.save}</SubmitButton>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>

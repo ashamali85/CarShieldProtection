@@ -17,6 +17,7 @@ import type { Locale } from "@/i18n";
 import { kwdToFils, langFrom, optStr, qtyToMilli, requiredKwd, str, t, UUID_RE } from "./helpers";
 import { nextDocCode, nextDocCodes } from "@/lib/doc-numbers";
 import { audit, changes } from "@/lib/audit";
+import { syncLedger } from "@/lib/posting";
 
 async function userName(db: Db, id: string | null): Promise<string | null> {
   if (!id) return null;
@@ -96,6 +97,8 @@ async function syncInvoice(db: Db, jobId: string) {
       status: paid >= total ? "paid" : paid > 0 ? "partial" : "unpaid",
     })
     .where(eq(schema.invoices.id, invoice.id));
+  // The ledger follows the new amounts (the old entry is reversed and a new one posted).
+  await syncLedger(db, "invoice", invoice.id);
 }
 
 /** Kuwait has no DST, so a fixed +03:00 offset is exact. */

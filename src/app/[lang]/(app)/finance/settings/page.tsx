@@ -18,10 +18,15 @@ async function Settings({ params }: PageProps<"/[lang]/finance/settings">) {
   const { lang, t } = await pageContext(params, { perm: "finance.manage" });
   const S = t.finance.settings;
   const db = await getDb();
-  const [settings, categories] = await Promise.all([
+  const [settings, categories, glAccounts] = await Promise.all([
     getFinanceSettings(db),
     db.select().from(schema.expenseCategories).orderBy(asc(schema.expenseCategories.sortOrder), asc(schema.expenseCategories.nameEn)),
+    db.select().from(schema.glAccounts).orderBy(asc(schema.glAccounts.code)),
   ]);
+  // Accounts a category can post to: anything in use (an expense, an asset such as stock or equipment, or a money account).
+  const accountLabel = (a: (typeof glAccounts)[number]) => `${a.code} · ${lang === "ar" ? a.nameAr : a.nameEn}`;
+  const accounts = glAccounts.filter((a) => a.active).map((a) => ({ id: a.id, label: accountLabel(a) }));
+  const labelOf = new Map(glAccounts.map((a) => [a.id, accountLabel(a)]));
   const text = {
     ...S,
     kinds: S.kinds,
@@ -55,8 +60,10 @@ async function Settings({ params }: PageProps<"/[lang]/finance/settings">) {
                   key={c.id}
                   lang={lang}
                   title={lang === "ar" ? c.nameAr : c.nameEn}
-                  row={{ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr, kind: c.kind, active: c.active }}
+                  row={{ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr, kind: c.kind, active: c.active, accountId: c.accountId }}
                   text={text}
+                  accounts={accounts}
+                  accountLabel={c.accountId ? labelOf.get(c.accountId) : undefined}
                 />
               ))}
             </ul>

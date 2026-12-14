@@ -14,6 +14,9 @@ import { EmptyState, PageHeader, PageSkeleton } from "@/components/ui";
 import { PeriodPicker } from "@/components/finance/period-picker";
 import { RowDelete } from "@/components/finance/row-delete";
 import { can } from "@/lib/auth";
+import { asc, eq } from "drizzle-orm";
+import { moneyAccounts } from "@/lib/posting";
+import { AccountSelect } from "@/components/finance/account-select";
 
 const INFLOW: CashEntryKind[] = ["capital_in", "loan_received", "other_income", "deposit_refund"];
 
@@ -40,6 +43,9 @@ async function Money({ params, searchParams }: PageProps<"/[lang]/finance/money"
       .orderBy(desc(schema.cashEntries.date), desc(schema.cashEntries.createdAt)),
     pickerYears(db, +today.slice(0, 4)),
   ]);
+  const [accounts, partners] = canManage
+    ? await Promise.all([moneyAccounts(db, { activeOnly: true }), db.select().from(schema.partners).where(eq(schema.partners.active, true)).orderBy(asc(schema.partners.createdAt), asc(schema.partners.name))])
+    : [[], []];
   const money = (f: number) => formatMoney(f, lang);
 
   return (
@@ -139,6 +145,23 @@ async function Money({ params, searchParams }: PageProps<"/[lang]/finance/money"
                   ))}
                 </select>
               </div>
+              <AccountSelect label={t.finance.bank.moneyAccount} hint={t.finance.bank.accountHint} accounts={accounts} lang={lang} auto={t.finance.bank.auto} />
+              {partners.length > 0 && (
+                <div>
+                  <label htmlFor="f-partnerId" className="label">
+                    {M.partner}
+                  </label>
+                  <select id="f-partnerId" name="partnerId" className="input" defaultValue="">
+                    <option value="">—</option>
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {lang === "ar" ? p.nameAr : p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="hint">{M.partnerRequired}</p>
+                </div>
+              )}
               <Field label={t.finance.expenses.description} name="description" optionalLabel={t.common.optional} />
               <SubmitButton className="btn-primary w-full" pendingLabel={t.common.saving}>
                 {M.add}

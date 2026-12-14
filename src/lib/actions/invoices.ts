@@ -12,6 +12,7 @@ import { jobDiscount, subtotalOf } from "@/lib/pricing";
 import { kwdToFils, langFrom, optStr, str, t, UUID_RE } from "./helpers";
 import { nextDocCode } from "@/lib/doc-numbers";
 import { audit } from "@/lib/audit";
+import { resolveMoneyAccount, syncLedger } from "@/lib/posting";
 
 export async function createInvoice(formData: FormData) {
   const lang = langFrom(formData);
@@ -53,6 +54,7 @@ export async function createInvoice(formData: FormData) {
     const [row] = await db.select({ id: schema.invoices.id }).from(schema.invoices).where(eq(schema.invoices.jobId, jobId)).limit(1);
     redirect(`/${lang}/invoices/${row.id}`);
   }
+  await syncLedger(db, "invoice", invoice.id);
   await audit("invoice.create", { type: "invoice", id: invoice.id, label: invoice.code }, { job: job.code, totalFils: invoice.totalFils });
   redirect(`/${lang}/invoices/${invoice.id}`);
 }
@@ -83,9 +85,11 @@ export async function recordPayment(_: ActionState, formData: FormData): Promise
 
   // The "not more than the balance" check is repeated inside the insert itself, so two payments
   // submitted at the same moment can't both slip through and overpay the invoice.
+  // Into the chosen money account, or the usual one for the payment method.
+  const accountId = await resolveMoneyAccount(db, str(formData, "accountId"), method);
   const inserted = await db.execute(sql`
-    insert into ${schema.payments} (invoice_id, amount_fils, method, reference, received_by)
-    select ${invoiceId}::uuid, ${amount}, ${method}::payment_method, ${optStr(formData, "reference")}, ${user.id}::uuid
+    insert into ${schema.payments} (invoice_id, amount_fils, method, reference, received_by, account_id)
+    select ${invoiceId}::uuid, ${amount}, ${method}::payment_method, ${optStr(formData, "reference")}, ${user.id}::uuid, ${accountId}::uuid
     where exists (
       select 1 from ${schema.invoices} i
       where i.id = ${invoiceId}::uuid and i.status <> 'void'
@@ -93,6 +97,7 @@ export async function recordPayment(_: ActionState, formData: FormData): Promise
     )
     returning id`);
   if (inserted.rows.length === 0) return { error: dict.invoices.overpay };
+  await syncLedger(db, "payment", String((inserted.rows[0] as { id: string }).id), user.id);
   // Status from the total as it is now (an adjustment may have changed it since it was read).
   const paidSoFar = sql`(select coalesce(sum(${schema.payments.amountFils}), 0) from ${schema.payments} where ${schema.payments.invoiceId} = ${invoiceId})`;
   await db
