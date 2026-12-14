@@ -11,7 +11,7 @@ import { jobMaterials } from "@/lib/inventory";
 import { formatQty, type Dictionary, type Locale } from "@/i18n";
 import { materialsEditable } from "@/lib/job-rules";
 import { UUID_RE } from "@/lib/actions/helpers";
-import { addJobItem, recordNoStockAndContinue, removeJobItem, saveQcChecklist, setJobItemPrice, setJobMaterial, setJobStatus, updateJobDetails } from "@/lib/actions/jobs";
+import { addJobItem, recordNoStockAndContinue, removeJobItem, saveQcChecklist, setJobItemDescription, setJobItemPrice, setJobMaterial, setJobStatus, updateJobDetails } from "@/lib/actions/jobs";
 import { jobDiscount, percentText, QC_CHECKS, qcComplete, subtotalOf } from "@/lib/pricing";
 import { assignableStaff } from "@/lib/staff";
 import { DiscountField } from "@/components/discount-field";
@@ -117,6 +117,8 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
   const editMaterials = canManage && materialsEditable(user, job.status);
   // A delivered job: an Admin can still correct its technician, date and notes.
   const adminAfterClose = user.isAdmin && job.status === "delivered";
+  // Descriptions are text only, so they follow the details rule rather than the pricing lock.
+  const editDescriptions = canManage && job.status !== "cancelled" && (job.status !== "delivered" || user.isAdmin);
   // A notice from a refused action, shown only while the problem still stands.
   const stillBlocked =
     (blocked === "checklist" && job.status === "quality_check" && !qcComplete(job.qcChecks)) ||
@@ -203,6 +205,28 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
                           {i.warrantyMonths > 0 ? `${i.warrantyMonths} ${t.common.months}` : t.services.noWarranty}
                           {i.priceOnJob && <> · {t.jobs.onJobPrice}</>}
                         </span>
+                        {i.priceOnJob &&
+                          (editDescriptions ? (
+                            <details className="mt-1">
+                              <summary className="cursor-pointer text-sm">
+                                {i.description ? (
+                                  <span className="whitespace-pre-line text-muted">{i.description}</span>
+                                ) : (
+                                  <span className="text-brand-700">{t.jobs.addDescription}</span>
+                                )}
+                              </summary>
+                              <ActionForm action={setJobItemDescription} hidden={{ lang, jobId: job.id, itemId: i.id }} className="mt-2 grid gap-2">
+                                <label htmlFor={`desc-${i.id}`} className="sr-only">
+                                  {t.jobs.descriptionFor.replace("{name}", name(i))}
+                                </label>
+                                <textarea id={`desc-${i.id}`} name="description" rows={2} maxLength={500} defaultValue={i.description ?? ""} className="input" />
+                                <p className="hint">{t.jobs.descriptionHint}</p>
+                                <SubmitButton className="btn-secondary min-h-9 justify-self-start px-3 text-xs">{t.jobs.saveDescription}</SubmitButton>
+                              </ActionForm>
+                            </details>
+                          ) : (
+                            i.description && <span className="mt-1 block text-sm whitespace-pre-line text-muted">{i.description}</span>
+                          ))}
                       </td>
                       <td className="num text-end whitespace-nowrap">
                         {editable && i.priceOnJob ? (
@@ -293,6 +317,17 @@ async function JobDetail({ params, searchParams }: PageProps<"/[lang]/jobs/[id]"
                       placeholder={t.jobs.addPrice}
                       title={t.jobs.addPriceHint}
                       className="input w-36"
+                    />
+                    <label htmlFor="add-description" className="sr-only">
+                      {t.jobs.descriptionLabel}
+                    </label>
+                    <input
+                      id="add-description"
+                      name="description"
+                      maxLength={500}
+                      placeholder={`${t.jobs.descriptionLabel} (${t.common.optional})`}
+                      title={t.jobs.descriptionHint}
+                      className="input min-w-0 basis-full sm:basis-auto sm:flex-1"
                     />
                   </>
                 )}

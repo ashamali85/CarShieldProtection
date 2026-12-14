@@ -162,6 +162,7 @@ export async function createJob(_: ActionState, formData: FormData): Promise<Act
       nameAr: s.nameAr,
       priceFils: prices.get(s.id) ?? s.priceFils,
       priceOnJob: s.priceOnJob,
+      description: s.priceOnJob ? lineDescription(formData, `desc_${s.id}`) : null,
       warrantyMonths: s.warrantyMonths,
     })),
   );
@@ -336,7 +337,16 @@ export async function addJobItem(_: ActionState, formData: FormData): Promise<Ac
   if (price === null) return { error: t(lang).jobs.enterPrice.replace("{name}", lang === "ar" ? s.nameAr : s.nameEn) };
   const [item] = await db
     .insert(schema.jobItems)
-    .values({ jobId, serviceId: s.id, nameEn: s.nameEn, nameAr: s.nameAr, priceFils: price, priceOnJob: s.priceOnJob, warrantyMonths: s.warrantyMonths })
+    .values({
+      jobId,
+      serviceId: s.id,
+      nameEn: s.nameEn,
+      nameAr: s.nameAr,
+      priceFils: price,
+      priceOnJob: s.priceOnJob,
+      description: s.priceOnJob ? lineDescription(formData, "description") : null,
+      warrantyMonths: s.warrantyMonths,
+    })
     .returning();
   // Work already started: take the new service's materials now.
   if (job!.startedAt) await consumeJobItems(db, jobId, [item], user.id);
@@ -459,6 +469,34 @@ export async function setJobItemPrice(_: ActionState, formData: FormData): Promi
   return {};
 }
 
+/**
+ * Sets the description of a job-priced service, shown under it on the invoice. Text only, so it may
+ * still be corrected after invoicing; once the job is delivered only an Admin may change it.
+ */
+export async function setJobItemDescription(_: ActionState, formData: FormData): Promise<ActionState> {
+  const lang = langFrom(formData);
+  const user = await requirePermission(lang, "jobs.manage");
+  const dict = t(lang);
+  const jobId = str(formData, "jobId");
+  const itemId = str(formData, "itemId");
+  if (!UUID_RE.test(jobId) || !UUID_RE.test(itemId)) return { error: dict.common.errorGeneric };
+  const db = await getDb();
+  const { job } = await loadJob(db, jobId);
+  if (!job || job.status === "cancelled" || (job.status === "delivered" && !user.isAdmin)) return { error: dict.common.errorGeneric };
+  const [line] = await db
+    .select()
+    .from(schema.jobItems)
+    .where(and(eq(schema.jobItems.id, itemId), eq(schema.jobItems.jobId, jobId)))
+    .limit(1);
+  if (!line || !line.priceOnJob) return { error: dict.common.errorGeneric };
+  const description = lineDescription(formData, "description");
+  if (description === line.description) return {};
+  await db.update(schema.jobItems).set({ description }).where(eq(schema.jobItems.id, itemId));
+  await audit("job.description", { type: "job", id: jobId, label: job.code }, { service: line.nameEn, description: [line.description ?? "", description ?? ""] });
+  refresh();
+  return {};
+}
+
 /** True when the job has taken material from stock, or was marked as using wastage or a sample test. */
 export async function materialRecorded(db: Db, jobId: string): Promise<boolean> {
   const [row] = await db.execute<{ ok: boolean }>(sql`
@@ -512,4 +550,10 @@ export async function recordNoStockAndContinue(_: ActionState, formData: FormDat
   fd.set("to", "quality_check");
   await setJobStatus(fd);
   return {};
+}
+
+/** A service description from the form: trimmed, at most 500 characters, empty as null. */
+function lineDescription(formData: FormData, key: string): string | null {
+  const v = String(formData.get(key) ?? "").trim().slice(0, 500);
+  return v || null;
 }

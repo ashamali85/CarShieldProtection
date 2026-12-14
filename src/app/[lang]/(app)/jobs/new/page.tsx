@@ -178,6 +178,13 @@ async function NewJob({ params, searchParams }: PageProps<"/[lang]/jobs/new">) {
                         {t.jobs.priceFor.replace("{name}", sName)}
                       </label>
                       <input id={`price-${s.id}`} name={`price_${s.id}`} inputMode="decimal" dir="ltr" placeholder="0.000" className="input max-w-40" />
+                      <label htmlFor={`desc-${s.id}`} className="label mt-3">
+                        {t.jobs.descriptionFor.replace("{name}", sName)} <span className="font-normal text-muted">({t.common.optional})</span>
+                      </label>
+                      <textarea id={`desc-${s.id}`} name={`desc_${s.id}`} rows={2} maxLength={500} className="input" aria-describedby={`desc-hint-${s.id}`} />
+                      <p id={`desc-hint-${s.id}`} className="hint mt-1">
+                        {t.jobs.descriptionHint}
+                      </p>
                     </div>
                   )}
                 </div>

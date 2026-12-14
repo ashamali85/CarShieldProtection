@@ -367,6 +367,8 @@ export const jobItems = pgTable(
     priceFils: integer("price_fils").notNull(),
     /** The price was entered on this job (the service has no fixed price), so it may be edited here. */
     priceOnJob: boolean("price_on_job").notNull().default(false),
+    /** For a job-priced service: what was done on this job, printed under the service on the invoice. */
+    description: text("description"),
     quantity: integer("quantity").notNull().default(1),
     warrantyMonths: integer("warranty_months").notNull().default(0),
   },

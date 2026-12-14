@@ -87,7 +87,10 @@ export function InvoiceDocument({
           <tbody>
             {items.map((i) => (
               <tr key={i.id}>
-                <td className="ps-0">{name(i)}</td>
+                <td className="ps-0">
+                  {name(i)}
+                  {i.description && <span className="block text-xs whitespace-pre-line text-muted">{i.description}</span>}
+                </td>
                 <td className="num text-end">{i.quantity}</td>
                 <td className="num text-end whitespace-nowrap">{formatMoney(i.priceFils, lang)}</td>
                 <td className="num pe-0 text-end whitespace-nowrap">{formatMoney(i.priceFils * i.quantity, lang)}</td>
