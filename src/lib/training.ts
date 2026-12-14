@@ -41,6 +41,20 @@ function tablesInOrder(): PgTable[] {
 
 async function copyTable(from: Db, to: Db, table: PgTable) {
   const rows = (await from.select().from(table)) as Record<string, unknown>[];
+  if (table === schema.journalLines) {
+    // The database checks that each entry balances as soon as a statement finishes, so all the lines
+    // of an entry must arrive together: batches end on an entry boundary.
+    rows.sort((a, b) => String(a.entryId).localeCompare(String(b.entryId)));
+    let start = 0;
+    for (let i = 1; i <= rows.length; i++) {
+      const boundary = i === rows.length || rows[i].entryId !== rows[i - 1].entryId;
+      if (boundary && (i - start >= CHUNK || i === rows.length) && i > start) {
+        await to.insert(table).values(rows.slice(start, i) as never);
+        start = i;
+      }
+    }
+    return rows.length;
+  }
   for (let i = 0; i < rows.length; i += CHUNK) {
     await to.insert(table).values(rows.slice(i, i + CHUNK) as never);
   }

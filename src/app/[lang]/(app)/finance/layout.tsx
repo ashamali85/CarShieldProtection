@@ -9,7 +9,7 @@ import { can, getCurrentUser } from "@/lib/auth";
 async function Tabs({ tabs, label, settingsHref }: { tabs: SectionTab[]; label: string; settingsHref: string }) {
   const user = await getCurrentUser();
   const shown = can(user, "finance.manage") ? tabs : tabs.filter((x) => x.href !== settingsHref);
-  return <SectionTabs tabs={shown} label={label} keepQuery={["p", "y", "m", "q", "from", "to"]} />;
+  return <SectionTabs tabs={shown} label={label} keepQuery={["p", "y", "m", "q", "from", "to", "account"]} />;
 }
 
 export default async function FinanceLayout({ children }: LayoutProps<"/[lang]/finance">) {
@@ -24,6 +24,9 @@ export default async function FinanceLayout({ children }: LayoutProps<"/[lang]/f
     { href: `${base}/expenses`, label: T.tabs.expenses },
     { href: `${base}/contracts`, label: T.tabs.contracts },
     { href: `${base}/money`, label: T.tabs.money },
+    { href: `${base}/accounts`, label: T.tabs.accounts },
+    { href: `${base}/trial-balance`, label: T.tabs.trialBalance },
+    { href: `${base}/ledger`, label: T.tabs.ledger },
     { href: `${base}/settings`, label: T.tabs.settings },
   ];
   return (

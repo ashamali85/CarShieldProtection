@@ -13,6 +13,7 @@ import {
   jsonb,
   doublePrecision,
   primaryKey,
+  check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -871,6 +872,8 @@ export const expenseCategories = pgTable("expense_categories", {
   kind: expenseKind("kind").notNull().default("operating"),
   active: boolean("active").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** The ledger account this category posts to. Empty while a category still awaits reclassification. */
+  accountId: uuid("account_id").references(() => glAccounts.id, { onDelete: "restrict" }),
 });
 
 export const expenses = pgTable(
@@ -973,6 +976,80 @@ export const financeSettings = pgTable("finance_settings", {
     .notNull()
     .defaultNow(),
 });
+
+// ─────────────────────────── General ledger ───────────────────────────
+
+export const glAccountType = pgEnum("gl_account_type", ["asset", "liability", "equity", "revenue", "expense"]);
+
+/** The chart of accounts. Codes: 1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx revenue, 5xxx–6xxx expenses. */
+export const glAccounts = pgTable("gl_accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: text("code").notNull().unique(),
+  nameEn: text("name_en").notNull(),
+  nameAr: text("name_ar").notNull(),
+  type: glAccountType("type").notNull(),
+  /** Set on the accounts the app posts to by itself (receivables, inventory, …); those can be renamed but not removed. */
+  systemKey: text("system_key").unique(),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/**
+ * One balanced set of debits and credits. Entries are never edited: a correction is a new entry
+ * that reverses the old one. The database refuses an entry whose debits and credits differ.
+ */
+export const journalEntries = pgTable(
+  "journal_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Display number, e.g. JE-2026-0001. */
+    code: text("code").notNull().unique(),
+    date: date("date").notNull(),
+    memo: text("memo"),
+    /** What created it: "manual", "expense", "invoice", "payment", … and that record's id. */
+    sourceType: text("source_type").notNull().default("manual"),
+    sourceId: uuid("source_id"),
+    /** Set on a reversal: the entry it cancels. */
+    reversesId: uuid("reverses_id"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("journal_entries_date_idx").on(t.date), index("journal_entries_source_idx").on(t.sourceType, t.sourceId)],
+);
+
+/** One side of an entry: an amount in fils as either a debit or a credit, never both. */
+export const journalLines = pgTable(
+  "journal_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id")
+      .notNull()
+      .references(() => journalEntries.id, { onDelete: "restrict" }),
+    lineNo: integer("line_no").notNull(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => glAccounts.id, { onDelete: "restrict" }),
+    debitFils: integer("debit_fils").notNull().default(0),
+    creditFils: integer("credit_fils").notNull().default(0),
+    memo: text("memo"),
+  },
+  (t) => [
+    index("journal_lines_entry_idx").on(t.entryId),
+    index("journal_lines_account_idx").on(t.accountId),
+    check("journal_lines_one_side", sql`${t.debitFils} >= 0 and ${t.creditFils} >= 0 and (${t.debitFils} > 0) <> (${t.creditFils} > 0)`),
+  ],
+);
+
+export type GlAccount = typeof glAccounts.$inferSelect;
+export type GlAccountType = (typeof glAccountType.enumValues)[number];
+export type JournalEntry = typeof journalEntries.$inferSelect;
+export type JournalLine = typeof journalLines.$inferSelect;
 
 export type ExpenseCategory = typeof expenseCategories.$inferSelect;
 export type Expense = typeof expenses.$inferSelect;

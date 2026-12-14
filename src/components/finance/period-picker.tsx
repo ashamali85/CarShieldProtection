@@ -17,6 +17,7 @@ export function PeriodPicker({
   years,
   labels,
   kinds = ["month", "quarter", "year", "custom"],
+  keep,
 }: {
   lang: string;
   kind: PeriodKind;
@@ -28,6 +29,8 @@ export function PeriodPicker({
   years: number[];
   labels: Labels;
   kinds?: PeriodKind[];
+  /** Other query values to carry along when the period changes (e.g. the chosen account). */
+  keep?: Record<string, string>;
 }) {
   const [k, setK] = useState<PeriodKind>(kind);
   const monthName = (m: number) =>
@@ -35,6 +38,7 @@ export function PeriodPicker({
   const sel = "input min-h-9 w-auto py-1.5 pe-8 text-sm";
   return (
     <form method="get" className="no-print mb-5 flex flex-wrap items-end gap-2" aria-label={labels.label}>
+      {keep && Object.entries(keep).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       <div role="radiogroup" aria-label={labels.label} className="flex rounded-lg border border-silver-300/80 bg-white p-0.5 shadow-[0_1px_2px_rgb(9_33_77/0.05)]">
         {kinds.map((x) => (
           <label key={x} className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${k === x ? "bg-brand-600 text-white" : "text-muted hover:text-ink"}`}>

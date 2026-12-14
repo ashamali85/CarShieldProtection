@@ -9,7 +9,7 @@ export type AuditAction = keyof Dictionary["audit"]["actions"];
 
 export type AuditTarget = {
   /** What kind of record: used to link the entry to its page. */
-  type: "job" | "invoice" | "customer" | "vehicle" | "service" | "make" | "model" | "inventory" | "user" | "role" | "expense" | "cash" | "contract" | "employee" | "leave" | "payroll" | "category" | "leaveType";
+  type: "job" | "invoice" | "customer" | "vehicle" | "service" | "make" | "model" | "inventory" | "user" | "role" | "expense" | "cash" | "contract" | "employee" | "leave" | "payroll" | "category" | "leaveType" | "account";
   id?: string | null;
   /** How people know it: a job code, a name, an email. */
   label?: string | null;

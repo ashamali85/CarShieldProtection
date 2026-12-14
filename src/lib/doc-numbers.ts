@@ -8,7 +8,7 @@ import { todayKuwait } from "@/lib/dates";
  * Document numbers: a prefix, the year (Kuwait time) and a running number that restarts every
  * January, e.g. JB-2026-0068. The counter is bumped atomically, so two people can't get the same one.
  */
-const PREFIX = { job: "JB", invoice: "INV", warranty: "WR" } as const;
+const PREFIX = { job: "JB", invoice: "INV", warranty: "WR", journal: "JE" } as const;
 export type DocKind = keyof typeof PREFIX;
 
 export function docCode(kind: DocKind, year: number, n: number): string {

@@ -11,6 +11,7 @@ import type { ActionState } from "@/components/forms";
 import { addDaysIso } from "@/lib/hr";
 import { kwdToFils, langFrom, optStr, str, t, UUID_RE } from "./helpers";
 import { audit, changes } from "@/lib/audit";
+import { nextAccountCode } from "@/lib/ledger";
 
 async function contractName(id: string) {
   const db = await getDb();
@@ -159,10 +160,21 @@ export async function saveExpenseCategory(_: ActionState, fd: FormData): Promise
   }
   if (UUID_RE.test(id)) {
     await db.update(schema.expenseCategories).set({ nameEn, nameAr, kind, active: fd.get("active") === "on" }).where(eq(schema.expenseCategories.id, id));
+    // Its own expense account (never a shared built-in one) follows the new name.
+    const [cat] = await db.select({ accountId: schema.expenseCategories.accountId }).from(schema.expenseCategories).where(eq(schema.expenseCategories.id, id)).limit(1);
+    if (cat?.accountId) await db.update(schema.glAccounts).set({ nameEn, nameAr }).where(and(eq(schema.glAccounts.id, cat.accountId), isNull(schema.glAccounts.systemKey)));
     await audit("finance.category", { type: "category", id, label: nameEn }, { kind, active: fd.get("active") === "on" });
   } else {
     const code = `${nameEn.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "cat"}_${Date.now().toString(36)}`;
-    await db.insert(schema.expenseCategories).values({ code, nameEn, nameAr, kind, sortOrder: 50 });
+    // A running cost posts to its own expense account; an asset purchase is assigned to an account when it is reclassified.
+    let accountId: string | null = null;
+    if (kind === "operating") {
+      const accountCode = await nextAccountCode(db, 6100, 6890);
+      if (!accountCode) return { error: S.invalid };
+      const [account] = await db.insert(schema.glAccounts).values({ code: accountCode, nameEn, nameAr, type: "expense" }).returning({ id: schema.glAccounts.id });
+      accountId = account.id;
+    }
+    await db.insert(schema.expenseCategories).values({ code, nameEn, nameAr, kind, sortOrder: 50, accountId });
     await audit("finance.category", { type: "category", label: nameEn }, { kind });
   }
   refresh();

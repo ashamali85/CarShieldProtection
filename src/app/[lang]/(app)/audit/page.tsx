@@ -195,6 +195,7 @@ function recordHref(lang: Locale, type: string | null, id: string | null): strin
   if (type === "user") return `${base}/users`;
   if (type === "category") return `${base}/finance/settings`;
   if (type === "leaveType") return `${base}/hr/settings`;
+  if (type === "account") return `${base}/finance/accounts`;
   if (!id || !UUID_RE.test(id)) return null;
   const paths: Record<string, string> = {
     job: "jobs",
