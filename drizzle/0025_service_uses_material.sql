@@ -1,0 +1,1 @@
+ALTER TABLE "services" ADD COLUMN "uses_material" boolean DEFAULT true NOT NULL;

@@ -51,6 +51,26 @@ export function ServiceForm({ lang, t, service }: { lang: Locale; t: Dictionary;
             />
           </div>
         </fieldset>
+        {/* Uses material (jobs must record it before quality check), or none at all. */}
+        <fieldset className="sm:col-span-2">
+          <legend className="label">{t.services.material}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
+              <input type="radio" name="material" value="uses" defaultChecked={service?.usesMaterial ?? true} className="mt-0.5 accent-brand-600" />
+              <span className="text-sm">
+                <span className="block font-medium">{t.services.usesMaterial}</span>
+                <span className="block text-xs text-muted">{t.services.usesMaterialHint}</span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-checked:border-brand-500 has-checked:bg-brand-50">
+              <input type="radio" name="material" value="none" defaultChecked={service ? !service.usesMaterial : false} className="mt-0.5 accent-brand-600" />
+              <span className="text-sm">
+                <span className="block font-medium">{t.services.noMaterial}</span>
+                <span className="block text-xs text-muted">{t.services.noMaterialHint}</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
         <Field
           label={t.services.warranty}
           name="warrantyMonths"

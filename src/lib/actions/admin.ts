@@ -32,17 +32,23 @@ export async function saveService(_: ActionState, formData: FormData): Promise<A
   if (!nameEn || !nameAr || !CATEGORIES.includes(category) || priceFils === null || warrantyMonths < 0) {
     return { error: dict.common.required };
   }
-  const values = { nameEn, nameAr, category, priceFils, priceOnJob, warrantyMonths, active: formData.get("active") === "on" };
+  const usesMaterial = str(formData, "material") !== "none";
+  const values = { nameEn, nameAr, category, priceFils, priceOnJob, warrantyMonths, usesMaterial, active: formData.get("active") === "on" };
 
   const db = await getDb();
   if (UUID_RE.test(id)) {
     const [before] = await db.select().from(schema.services).where(eq(schema.services.id, id)).limit(1);
     if (!before || before.deletedAt) return { error: dict.services.deletedLocked };
+    // A service with stock items linked still takes them on each job: they must be removed first.
+    if (!usesMaterial) {
+      const [{ n }] = await db.select({ n: count() }).from(schema.serviceMaterials).where(eq(schema.serviceMaterials.serviceId, id));
+      if (n > 0) return { error: dict.services.noMaterialLinked };
+    }
     await db.update(schema.services).set(values).where(eq(schema.services.id, id));
-    await audit("service.update", { type: "service", id, label: nameEn }, changes(before, values, ["nameEn", "nameAr", "category", "priceFils", "priceOnJob", "warrantyMonths", "active"]));
+    await audit("service.update", { type: "service", id, label: nameEn }, changes(before, values, ["nameEn", "nameAr", "category", "priceFils", "priceOnJob", "warrantyMonths", "usesMaterial", "active"]));
   } else {
     const [row] = await db.insert(schema.services).values(values).returning({ id: schema.services.id });
-    await audit("service.create", { type: "service", id: row.id, label: nameEn }, { priceFils: priceOnJob ? undefined : priceFils, priceOnJob, warrantyMonths });
+    await audit("service.create", { type: "service", id: row.id, label: nameEn }, { priceFils: priceOnJob ? undefined : priceFils, priceOnJob, warrantyMonths, usesMaterial });
   }
   redirect(`/${lang}/services`);
 }

@@ -176,6 +176,13 @@
       "when": 1797281973529,
       "tag": "0024_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797355176230,
+      "tag": "0025_service_uses_material",
+      "breakpoints": true
     }
   ]
 }
