@@ -136,6 +136,8 @@ export async function setServiceMaterial(_: ActionState, formData: FormData): Pr
   const db = await getDb();
   const [live] = await db.select({ deletedAt: schema.inventoryItems.deletedAt }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
   if (!live || live.deletedAt) return { error: t(lang).inventory.chooseItem };
+  const [target] = await db.select({ usesMaterial: schema.services.usesMaterial }).from(schema.services).where(eq(schema.services.id, serviceId)).limit(1);
+  if (!target || !target.usesMaterial) return { error: t(lang).services.noMaterialNote };
   await db
     .insert(schema.serviceMaterials)
     .values({ serviceId, itemId, quantityMilli: qty })

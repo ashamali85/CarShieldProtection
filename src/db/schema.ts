@@ -295,6 +295,8 @@ export const services = pgTable("services", {
   /** No fixed price: staff enter the price on each job (priceFils is unused then). */
   priceOnJob: boolean("price_on_job").notNull().default(false),
   warrantyMonths: integer("warranty_months").notNull().default(0),
+  /** False for a service that uses no material: its jobs go to quality check without the material question. */
+  usesMaterial: boolean("uses_material").notNull().default(true),
   active: boolean("active").notNull().default(true),
   /** Set when a service that was used on jobs is deleted: it leaves the catalog, its history stays. */
   deletedAt: timestamp("deleted_at", { withTimezone: true }),

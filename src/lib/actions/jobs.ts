@@ -497,10 +497,20 @@ export async function setJobItemDescription(_: ActionState, formData: FormData):
   return {};
 }
 
-/** True when the job has taken material from stock, or was marked as using wastage or a sample test. */
+/**
+ * True when the job has taken material from stock, was marked as using wastage or a sample test,
+ * or every service on it is set in the catalog as using no material.
+ */
 export async function materialRecorded(db: Db, jobId: string): Promise<boolean> {
   const [row] = await db.execute<{ ok: boolean }>(sql`
-    select exists (
+    select (
+      exists (select 1 from ${schema.jobItems} where ${schema.jobItems.jobId} = ${jobId})
+      and not exists (
+        select 1 from ${schema.jobItems}
+        left join ${schema.services} on ${schema.services.id} = ${schema.jobItems.serviceId}
+        where ${schema.jobItems.jobId} = ${jobId} and coalesce(${schema.services.usesMaterial}, true)
+      )
+    ) or exists (
       select 1 from ${schema.inventoryMovements}
       where ${schema.inventoryMovements.jobId} = ${jobId} and ${schema.inventoryMovements.reason} in ('job', 'job_reversal')
       group by ${schema.inventoryMovements.itemId} having sum(${schema.inventoryMovements.deltaMilli}) < 0

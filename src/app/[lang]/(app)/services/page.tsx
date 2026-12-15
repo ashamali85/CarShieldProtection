@@ -71,7 +71,10 @@ async function Services({ params }: PageProps<"/[lang]/services">) {
                         {lang === "ar" ? s.nameEn : s.nameAr}
                       </span>
                     </td>
-                    <td>{t.services.categories[s.category]}</td>
+                    <td>
+                      {t.services.categories[s.category]}
+                      {!s.usesMaterial && <span className="badge ms-2 bg-slate-100 text-slate-600">{t.services.noMaterialShort}</span>}
+                    </td>
                     <td className="num text-end whitespace-nowrap">
                       {s.priceOnJob ? <span className="text-sm text-muted">{t.services.priceOnJobShort}</span> : formatMoney(s.priceFils, lang)}
                     </td>

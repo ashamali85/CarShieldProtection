@@ -125,7 +125,9 @@ async function EditService({ params }: PageProps<"/[lang]/services/[id]">) {
             </div>
             {materials.length === 0 ? (
               <p className="px-4 py-4 text-sm text-muted sm:px-6">
-                {t.inventory.noMaterials}
+                {service.usesMaterial
+                  ? t.inventory.noMaterials
+                  : t.services.noMaterialNote}
               </p>
             ) : (
               <ul>
@@ -162,7 +164,7 @@ async function EditService({ params }: PageProps<"/[lang]/services/[id]">) {
                 ))}
               </ul>
             )}
-            <div className="border-t border-line px-4 py-4 sm:px-6">
+            {service.usesMaterial && <div className="border-t border-line px-4 py-4 sm:px-6">
               {items.length === 0 ? (
                 <p className="text-sm text-muted">
                   {t.inventory.empty}{" "}
@@ -216,7 +218,7 @@ async function EditService({ params }: PageProps<"/[lang]/services/[id]">) {
                   </SubmitButton>
                 </ActionForm>
               )}
-            </div>
+            </div>}
           </section>
         </div>
       )}
