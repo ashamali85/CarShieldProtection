@@ -68,6 +68,19 @@ export function ExpenseForm({
         </div>
         <Field label={X.vendor} name="vendor" defaultValue={e?.vendor ?? ""} optionalLabel={t.common.optional} />
       </div>
+      {!e && (
+        <div>
+          <label htmlFor="f-payWhen" className="label">
+            {t.finance.bills.payWhen}
+          </label>
+          <select id="f-payWhen" name="payWhen" className="input" defaultValue="now">
+            <option value="now">{t.finance.bills.paidNow}</option>
+            <option value="later">{t.finance.bills.payLater}</option>
+          </select>
+          <p className="hint">{t.finance.bills.payLaterHint}</p>
+        </div>
+      )}
+      {!e && <Field label={t.finance.bills.dueDate} name="dueDate" type="date" optionalLabel={t.common.optional} />}
       <AccountSelect label={t.finance.bank.paidFrom} hint={t.finance.bank.accountHint} accounts={accounts} lang={lang} defaultValue={e?.accountId} auto={t.finance.bank.auto} />
       <Field label={X.reference} name="reference" dir="ltr" defaultValue={e?.reference ?? ""} optionalLabel={t.common.optional} />
       {!e?.contractId && <PeriodFields from={e?.periodFrom} to={e?.periodTo} labels={{ period: X.period, hint: X.periodHint, from: X.periodFrom, to: X.periodTo }} />}

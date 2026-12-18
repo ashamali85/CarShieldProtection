@@ -11,6 +11,7 @@ import { PayrollStatusBadge, fromCenti, monthLabel } from "@/components/hr/ui";
 import { PayslipRow } from "@/components/hr/payslip-row";
 import { RunActions } from "@/components/hr/run-actions";
 import { can } from "@/lib/auth";
+import { moneyAccounts } from "@/lib/posting";
 
 export default function PayrollRunPage(props: PageProps<"/[lang]/hr/payroll/[id]">) {
   return (
@@ -26,6 +27,7 @@ async function Run({ params }: PageProps<"/[lang]/hr/payroll/[id]">) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
   const db = await getDb();
+  const paidFromAccounts = await moneyAccounts(db, { activeOnly: true });
   const [run] = await db.select().from(schema.payrollRuns).where(eq(schema.payrollRuns.id, id)).limit(1);
   if (!run) notFound();
   const slips = await db.select().from(schema.payslips).where(eq(schema.payslips.runId, id)).orderBy(asc(schema.payslips.employeeName));
@@ -55,6 +57,8 @@ async function Run({ params }: PageProps<"/[lang]/hr/payroll/[id]">) {
                 lang={lang}
                 id={run.id}
                 status={run.status}
+                accounts={paidFromAccounts.map((a) => ({ id: a.id, name: lang === "ar" ? a.nameAr : a.nameEn }))}
+                paidFrom={t.finance.bank.paidFrom}
                 labels={{
                   recalc: P.recalc,
                   approve: P.approve,

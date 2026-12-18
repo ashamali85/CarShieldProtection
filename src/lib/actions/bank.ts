@@ -11,6 +11,9 @@ import { audit } from "@/lib/audit";
 import { nextAccountCode } from "@/lib/ledger";
 import { setOpeningBalance, syncAll, syncLedger } from "@/lib/posting";
 import { kwdToFils, langFrom, optStr, str, t, UUID_RE } from "./helpers";
+import { syncSchedules } from "@/lib/schedules";
+import { todayKuwait } from "@/lib/dates";
+import { isClosed } from "@/lib/ledger";
 
 const KINDS: readonly MoneyKind[] = ["bank", "cash", "petty_cash", "prepaid_card", "credit_card"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,7 +57,7 @@ export async function addMoneyAccount(_: ActionState, fd: FormData): Promise<Act
 /** Changes what a money account held on the day the books start. */
 export async function saveOpeningBalance(_: ActionState, fd: FormData): Promise<ActionState> {
   const lang = langFrom(fd);
-  const user = await requirePermission(lang, "finance.manage");
+  const user = await requirePermission(lang, "finance.accounting");
   const B = t(lang).finance.bank;
   const id = str(fd, "accountId");
   const amount = signedKwd(str(fd, "opening"));
@@ -81,6 +84,7 @@ export async function saveTransfer(_: ActionState, fd: FormData): Promise<Action
   if (!UUID_RE.test(fromId) || !UUID_RE.test(toId) || !validDate(date) || !amount || amount <= 0) return { error: B.transferInvalid };
   if (fromId === toId) return { error: B.sameAccount };
   const db = await getDb();
+  if (await isClosed(db, date)) return { error: t(lang).finance.journal.locked };
   const accounts = await db.select().from(schema.glAccounts).where(and(isNotNull(schema.glAccounts.moneyKind), eq(schema.glAccounts.active, true)));
   const from = accounts.find((a) => a.id === fromId);
   const to = accounts.find((a) => a.id === toId);
@@ -113,7 +117,7 @@ export async function deleteTransfer(_: ActionState, fd: FormData): Promise<Acti
 /** Which money account each payment method normally uses when a form leaves the account on automatic. */
 export async function savePaymentAccounts(_: ActionState, fd: FormData): Promise<ActionState> {
   const lang = langFrom(fd);
-  await requirePermission(lang, "finance.manage");
+  await requirePermission(lang, "finance.accounting");
   const db = await getDb();
   const valid = new Set((await db.select({ id: schema.glAccounts.id }).from(schema.glAccounts).where(and(isNotNull(schema.glAccounts.moneyKind), eq(schema.glAccounts.active, true)))).map((a) => a.id));
   const chosen: Record<string, string> = {};
@@ -135,7 +139,9 @@ export async function checkLedger(_: ActionState, fd: FormData): Promise<ActionS
   const lang = langFrom(fd);
   const user = await requirePermission(lang, "finance.manage");
   const db = await getDb();
-  const result = await syncAll(db, user.id);
+  const months = await syncSchedules(db, todayKuwait(), user.id);
+  const all = await syncAll(db, user.id);
+  const result = { checked: all.checked, corrected: all.corrected + months };
   await audit("finance.ledgerCheck", null, { checked: result.checked, corrected: result.corrected });
   refresh();
   return undefined;

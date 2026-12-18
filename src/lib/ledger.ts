@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte, notInArray, sql } from "drizzle-orm";
 import { schema } from "@/db";
 import type { Db } from "@/db";
 import type { GlAccount, GlAccountType } from "@/db/schema";
@@ -100,7 +100,7 @@ export type AccountBalance = GlAccount & { debit: number; credit: number; balanc
  * Every account with its total debits, credits and balance (debits − credits) for entries dated
  * within the given range. Leave `from` out for balances as at `to`.
  */
-export async function accountBalances(db: Db, range: { from?: string; to?: string } = {}): Promise<AccountBalance[]> {
+export async function accountBalances(db: Db, range: { from?: string; to?: string; exclude?: string[] } = {}): Promise<AccountBalance[]> {
   const sums = await db
     .select({
       accountId: schema.journalLines.accountId,
@@ -109,7 +109,13 @@ export async function accountBalances(db: Db, range: { from?: string; to?: strin
     })
     .from(schema.journalLines)
     .innerJoin(schema.journalEntries, eq(schema.journalEntries.id, schema.journalLines.entryId))
-    .where(and(range.from ? gte(schema.journalEntries.date, range.from) : undefined, range.to ? lte(schema.journalEntries.date, range.to) : undefined))
+    .where(
+      and(
+        range.from ? gte(schema.journalEntries.date, range.from) : undefined,
+        range.to ? lte(schema.journalEntries.date, range.to) : undefined,
+        range.exclude?.length ? notInArray(schema.journalEntries.sourceType, range.exclude) : undefined,
+      ),
+    )
     .groupBy(schema.journalLines.accountId);
   const byId = new Map(sums.map((s) => [s.accountId, { debit: Number(s.debit), credit: Number(s.credit) }]));
   const accounts = await db.select().from(schema.glAccounts).orderBy(asc(schema.glAccounts.code));
@@ -190,4 +196,19 @@ export async function nextAccountCode(db: Db, from: number, to: number): Promise
   for (let n = from; n <= to; n += 10) if (!used.has(String(n))) return String(n);
   for (let n = from; n <= to; n++) if (!used.has(String(n))) return String(n);
   return null;
+}
+
+/** The date the books are closed through (nothing may be posted on or before it), or null. */
+export async function lockedThrough(db: Db): Promise<string | null> {
+  const [s] = await db.select({ d: schema.financeSettings.lockedThrough }).from(schema.financeSettings).limit(1);
+  return s?.d ?? null;
+}
+
+/** The day after a "YYYY-MM-DD" date. */
+export const dayAfter = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** True when a date falls inside the closed period (new records may not be dated there). */
+export async function isClosed(db: Db, date: string): Promise<boolean> {
+  const lock = await lockedThrough(db);
+  return !!lock && date <= lock;
 }

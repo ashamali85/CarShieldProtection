@@ -12,7 +12,7 @@ import { toPdf } from "@/lib/export/pdf";
 // Printing a PDF starts a headless Chrome, which needs a little time and memory.
 export const maxDuration = 60;
 
-const REPORTS: FinanceExport[] = ["pnl", "cashflow", "expenses"];
+const REPORTS: FinanceExport[] = ["pnl", "cashflow", "balance", "expenses"];
 
 /** Downloads a finance tab as Excel (?format=xlsx) or PDF (?format=pdf), for the same period and filter as the page. */
 export async function GET(req: NextRequest, ctx: RouteContext<"/[lang]/finance/export/[report]">) {

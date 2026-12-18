@@ -13,7 +13,7 @@ import { langFrom, str, t, UUID_RE } from "./helpers";
 /** Adds an account to the chart of accounts, or renames / renumbers / retires an existing one. */
 export async function saveAccount(_: ActionState, fd: FormData): Promise<ActionState> {
   const lang = langFrom(fd);
-  await requirePermission(lang, "finance.manage");
+  await requirePermission(lang, "finance.accounting");
   const C = t(lang).finance.coa;
   const id = str(fd, "id");
   const code = str(fd, "code").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));

@@ -34,7 +34,7 @@ const accounts = await db.select().from(schema.glAccounts);
 ok(accounts.length >= 25, `chart of accounts seeded (${accounts.length} accounts)`);
 ok(new Set(accounts.map((a) => a.code)).size === accounts.length, "account codes are unique");
 const cats = await db.select().from(schema.expenseCategories);
-const operating = cats.filter((c) => c.kind === "operating" && !c.code.startsWith("petty_cash") && !c.code.startsWith("visa_payment"));
+const operating = cats.filter((c) => c.kind === "operating" && !c.code.startsWith("petty_cash") && !c.code.startsWith("visa_payment") && !["pifss_payment", "eos_payment"].includes(c.code));
 ok(operating.length > 0 && operating.every((c) => c.accountId), `every running-cost category has an expense account (${operating.length})`);
 ok(operating.every((c) => accounts.find((a) => a.id === c.accountId)?.type === "expense"), "those accounts are expense accounts");
 const equipment = cats.find((c) => c.code === "equipment");

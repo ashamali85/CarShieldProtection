@@ -2,16 +2,16 @@ import "server-only";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { schema, type Db } from "@/db";
 import { formatDate, formatDateTime, getDictionary, type Locale } from "@/i18n";
-import { cashAt, financeReport, getFinanceSettings } from "@/lib/finance";
-import { cashflowLines, pnlLines } from "@/lib/finance-lines";
 import { previousPeriod, type Period } from "@/lib/period";
 import { periodTitle } from "@/lib/finance-ui";
-import { monthLabel } from "@/components/hr/ui";
 import type { Line } from "@/components/finance/statement";
 import type { ExportDoc, ExportRow, ExportTable } from "@/lib/export/types";
 import { UUID_RE } from "@/lib/actions/helpers";
+import { balanceSheet, balanceSheetLines, cashFlow, cashFlowLines, profitAndLoss, profitLines } from "@/lib/statements";
+import { todayKuwait } from "@/lib/dates";
+import { addDaysIso } from "@/lib/hr";
 
-export type FinanceExport = "pnl" | "cashflow" | "expenses";
+export type FinanceExport = "pnl" | "cashflow" | "balance" | "expenses";
 
 type Who = { name: string };
 
@@ -53,54 +53,29 @@ export async function buildFinanceExport(db: Db, kind: FinanceExport, period: Pe
 
   if (kind === "pnl") {
     const prevRange = previousPeriod(period);
-    const [report, prev] = await Promise.all([financeReport(db, period.from, period.to), financeReport(db, prevRange.from, prevRange.to)]);
+    const [cur, prev] = await Promise.all([profitAndLoss(db, period.from, period.to), profitAndLoss(db, prevRange.from, prevRange.to)]);
     const P = t.finance.pnl;
-    return {
-      ...base,
-      title: P.title,
-      filename: `${slug(P.title)}-${period.from}-${period.to}`,
-      subtitle: report.uncostedItems > 0 ? [P.missingCost.replace("{n}", String(report.uncostedItems))] : undefined,
-      tables: [statementTable(P.title, pnlLines(report.total, prev.total, report, t, lang), heads)],
-    };
+    return { ...base, title: P.title, filename: `${slug(P.title)}-${period.from}-${period.to}`, tables: [statementTable(P.title, profitLines(cur, prev, t, lang), heads)] };
   }
 
   if (kind === "cashflow") {
     const C = t.finance.cashflow;
-    const settings = await getFinanceSettings(db);
-    const clamp = (d: string) => (d < settings.openingDate ? settings.openingDate : d);
     const prevRange = previousPeriod(period);
-    const curFrom = clamp(period.from);
-    const prevFrom = clamp(prevRange.from);
-    const [cur, prev, opening, prevOpening] = await Promise.all([
-      period.to >= curFrom ? financeReport(db, curFrom, period.to) : null,
-      prevRange.to >= prevFrom ? financeReport(db, prevFrom, prevRange.to) : null,
-      cashAt(db, curFrom),
-      cashAt(db, prevFrom),
-    ]);
-    const tables = [statementTable(C.title, cashflowLines(cur, prev, opening, prevOpening, t), heads)];
-    if (cur && cur.months.length > 1) {
-      let bal = opening;
-      tables.push({
-        title: C.monthly,
-        columns: [
-          { header: t.hr.payroll.period, kind: "text", width: 2 },
-          { header: C.in, kind: "money", width: 1.3 },
-          { header: C.out, kind: "money", width: 1.3 },
-          { header: C.net, kind: "money", width: 1.3 },
-          { header: C.closing, kind: "money", width: 1.3 },
-        ],
-        rows: cur.months.map((m) => {
-          bal += m.figures.cash.net;
-          return { cells: [monthLabel(+m.key.slice(0, 4), +m.key.slice(5, 7), lang), Math.round(m.figures.cash.in), -Math.round(m.figures.cash.out), Math.round(m.figures.cash.net), Math.round(bal)] };
-        }),
-      });
-    }
+    const [cur, prev] = await Promise.all([cashFlow(db, period.from, period.to), cashFlow(db, prevRange.from, prevRange.to)]);
+    return { ...base, title: C.title, filename: `${slug(C.title)}-${period.from}-${period.to}`, tables: [statementTable(C.title, cashFlowLines(cur, prev, t, lang), heads)] };
+  }
+
+  if (kind === "balance") {
+    const R = t.finance.reports;
+    const today = todayKuwait();
+    const asAt = period.to > today ? today : period.to;
+    const [cur, prev] = await Promise.all([balanceSheet(db, asAt), balanceSheet(db, addDaysIso(period.from, -1))]);
     return {
       ...base,
-      title: C.title,
-      filename: `${slug(C.title)}-${period.from}-${period.to}`,
-      subtitle: period.from < settings.openingDate ? [C.beforeOpening.replace("{date}", formatDate(settings.openingDate, lang))] : undefined,
-      tables,
+      period: R.asAt.replace("{date}", formatDate(asAt, lang)),
+      title: R.balanceTitle,
+      filename: `${slug(R.balanceTitle)}-${asAt}`,
+      tables: [statementTable(R.balanceTitle, balanceSheetLines(cur, prev, t, lang), { ...heads, current: formatDate(asAt, lang) })],
     };
   }
 

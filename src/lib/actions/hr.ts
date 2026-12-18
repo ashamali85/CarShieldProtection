@@ -11,6 +11,8 @@ import { buildPayslip, employeesInMonth, evaluateLeave, getHrSettings, rebandLea
 import { calendarDays, computePayslip } from "@/lib/hr";
 import { kwdToFils, langFrom, optStr, str, t, UUID_RE, validIban } from "./helpers";
 import { audit, changes } from "@/lib/audit";
+import { resolveMoneyAccount, syncLedger } from "@/lib/posting";
+import { daysInMonth, indemnity, monthlyWage } from "@/lib/hr";
 
 async function employeeName(id: string) {
   const db = await getDb();
@@ -390,14 +392,35 @@ export async function setPayrollStatus(_: ActionState, fd: FormData): Promise<Ac
   if (!run) return undefined;
   const allowed: Record<string, string[]> = { draft: ["approved"], approved: ["draft", "paid"], paid: ["approved"] };
   if (!allowed[run.status]?.includes(to)) return undefined;
+  // On approval, work out what would be owed to staff in end-of-service pay at the end of this month;
+  // the ledger charges the month with the rise since the previous payroll.
+  let eosLiabilityFils = run.eosLiabilityFils;
+  if (to === "approved" && run.status === "draft") {
+    const s = await getHrSettings(db);
+    const end = `${run.year}-${String(run.month).padStart(2, "0")}-${String(daysInMonth(run.year, run.month)).padStart(2, "0")}`;
+    const staff = await db.select().from(schema.employees);
+    eosLiabilityFils = staff
+      .filter((e) => e.hireDate <= end && (!e.endDate || e.endDate > end))
+      .reduce((n, e) => n + indemnity(monthlyWage(e), e.hireDate, end, "termination", e.contractType, s).payableFils, 0);
+  }
+  if (to === "draft") eosLiabilityFils = null;
+  // Salaries leave the chosen money account, or the usual one for bank transfers.
+  const paidAccountId = to === "paid" ? await resolveMoneyAccount(db, str(fd, "accountId"), "transfer") : null;
   await db
     .update(schema.payrollRuns)
     .set({
       status: to as "draft" | "approved" | "paid",
       approvedAt: to === "approved" ? new Date() : to === "draft" ? null : run.approvedAt,
       paidAt: to === "paid" ? new Date() : null,
+      paidAccountId,
+      eosLiabilityFils,
     })
     .where(eq(schema.payrollRuns.id, id));
+  await syncLedger(db, "payroll", id);
+  await syncLedger(db, "payroll_payment", id);
+  // This month's provision changes the next months' charge too.
+  const runs = await db.select({ id: schema.payrollRuns.id, year: schema.payrollRuns.year, month: schema.payrollRuns.month }).from(schema.payrollRuns);
+  for (const r of runs.filter((r) => r.year > run.year || (r.year === run.year && r.month >= run.month)).sort((a, b) => a.year - b.year || a.month - b.month)) await syncLedger(db, "eos", r.id);
   await audit("payroll.status", { type: "payroll", id, label: monthLabel(run.year, run.month) }, { status: [run.status, to] });
   refresh();
   return undefined;

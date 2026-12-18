@@ -6,12 +6,15 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { getDb, schema } from "@/db";
 import { requirePermission } from "@/lib/auth";
-import { moveStock, reviseMovement } from "@/lib/inventory";
+import { costUncosted, moveStock, reviseMovement } from "@/lib/inventory";
 import { todayKuwait } from "@/lib/dates";
 import type { ActionState } from "@/components/forms";
 import type { InventoryUnit } from "@/db/schema";
 import { kwdToFils, langFrom, optStr, qtyToMilli, str, t, UUID_RE } from "./helpers";
 import { audit, changes } from "@/lib/audit";
+import { resolveMoneyAccount, syncLedger } from "@/lib/posting";
+import { systemAccount } from "@/lib/ledger";
+import { createBill } from "@/lib/bills";
 
 async function itemName(id: string) {
   const db = await getDb();
@@ -60,6 +63,8 @@ export async function saveInventoryItem(_: ActionState, formData: FormData): Pro
     // A hand-entered cost replaces the running average; an unchanged one keeps its precision.
     const avg = before && before.unitCostFils !== unitCostFils ? { avgCostFils: unitCostFils } : {};
     await db.update(schema.inventoryItems).set({ ...values, ...avg }).where(eq(schema.inventoryItems.id, id));
+    // A first cost also values what was already used from this item.
+    if (unitCostFils != null) await costUncosted(db, id, user.id);
     await audit("inventory.update", { type: "inventory", id, label: nameEn }, changes(before, values, ["nameEn", "nameAr", "brand", "model", "tintPercent", "unit", "sku", "reorderLevelMilli", "unitCostFils", "active"]));
     redirect(`/${lang}/inventory/${id}`);
   }
@@ -79,14 +84,29 @@ export async function receiveStock(_: ActionState, formData: FormData): Promise<
   const itemId = str(formData, "itemId");
   const qty = qtyToMilli(str(formData, "quantity"));
   if (!UUID_RE.test(itemId) || !qty || qty <= 0) return { error: t(lang).inventory.invalidQty };
-  const costRaw = str(formData, "totalCost");
-  const total = costRaw === "" ? null : kwdToFils(costRaw);
-  if (costRaw !== "" && total === null) return { error: t(lang).inventory.invalidCost };
+  // Buying stock needs what was paid: the cost per unit, and the cost of every job that uses it, come from it.
+  const S = t(lang).finance.stock;
+  const total = kwdToFils(str(formData, "totalCost"));
+  if (!total || total <= 0) return { error: S.costRequired };
   const method = str(formData, "paidWith");
-  const paidWith = PAYMENT_METHODS.find((m) => m === method) ?? null;
+  const paidWith = PAYMENT_METHODS.find((m) => m === method) ?? "cash";
+  const payWhen = str(formData, "payWhen");
+  const supplier = optStr(formData, "supplier");
   const db = await getDb();
-  const [live] = await db.select({ deletedAt: schema.inventoryItems.deletedAt }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
+  const [live] = await db.select({ deletedAt: schema.inventoryItems.deletedAt, nameEn: schema.inventoryItems.nameEn }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
   if (!live || live.deletedAt) return { error: t(lang).inventory.deletedLocked };
+  let accountId: string | null = null;
+  let billId: string | null = null;
+  if (payWhen === "later") {
+    // On credit: a bill owed to the supplier, posted straight to stock.
+    if (!supplier) return { error: S.supplierRequired };
+    const today = todayKuwait();
+    const due = str(formData, "dueDate");
+    const inventory = await systemAccount(db, "inventory");
+    billId = (await createBill(db, { supplier, date: today, dueDate: /^\d{4}-\d{2}-\d{2}$/.test(due) && due >= today ? due : today, description: `Stock: ${live.nameEn}`, amountFils: total, accountId: inventory.id, userId: user.id })).id;
+  } else if (payWhen !== "recorded") {
+    accountId = await resolveMoneyAccount(db, str(formData, "accountId"), paidWith);
+  }
   await moveStock(db, {
     itemId,
     deltaMilli: qty,
@@ -94,8 +114,10 @@ export async function receiveStock(_: ActionState, formData: FormData): Promise<
     userId: user.id,
     note: optStr(formData, "note"),
     purchaseTotalFils: total,
-    supplier: optStr(formData, "supplier"),
-    paidWith: paidWith ?? "cash",
+    supplier,
+    paidWith,
+    accountId,
+    billId,
   });
   await audit("inventory.receive", { type: "inventory", id: itemId, label: await itemName(itemId) }, { quantity: qty / 1000, totalFils: total, supplier: optStr(formData, "supplier") });
   refresh();
@@ -119,6 +141,7 @@ export async function adjustStock(_: ActionState, formData: FormData): Promise<A
     reason: "adjustment",
     userId: user.id,
     note: optStr(formData, "note"),
+    adjustReason: ["count", "wastage", "loss", "damage"].find((r) => r === str(formData, "adjustReason")) ?? "count",
   });
   await audit("inventory.adjust", { type: "inventory", id: itemId, label: item.nameEn }, { quantity: [item.onHandMilli / 1000, counted / 1000], notes: optStr(formData, "note") });
   refresh();
@@ -270,6 +293,11 @@ export async function updateStockMovement(_: ActionState, formData: FormData): P
   const next = { deltaMilli: delta, totalCostFils: total, supplier: optStr(formData, "supplier"), paidWith, note: optStr(formData, "note"), createdAt };
   const db = await getDb();
   await reviseMovement(db, mv.id, next);
+  if (mv.billId && total != null && total !== mv.totalCostFils) {
+    // Bought on a bill: the bill follows the corrected amount.
+    await db.update(schema.bills).set({ amountFils: total }).where(eq(schema.bills.id, mv.billId));
+    await syncLedger(db, "bill", mv.billId);
+  }
 
   const details = changes(
     { quantity: mv.deltaMilli / 1000, totalFils: mv.totalCostFils, supplier: mv.supplier, method: mv.paidWith, notes: mv.note, date: kuwaitIsoDate(mv.createdAt) },
@@ -297,6 +325,14 @@ export async function deleteStockMovement(_: ActionState, formData: FormData): P
   const { mv, item } = row;
   const db = await getDb();
   await reviseMovement(db, mv.id, { deltaMilli: 0 });
+  if (mv.billId) {
+    // The purchase is gone: its bill goes too, unless something was already paid on it.
+    const [paid] = await db.select({ id: schema.billPayments.id }).from(schema.billPayments).where(eq(schema.billPayments.billId, mv.billId)).limit(1);
+    if (!paid) {
+      await db.delete(schema.bills).where(eq(schema.bills.id, mv.billId));
+      await syncLedger(db, "bill", mv.billId);
+    }
+  }
   await audit(mv.reason === "restock" ? "inventory.deletePurchase" : "inventory.deleteCount", { type: "inventory", id: item.id, label: item.nameEn }, {
     quantity: mv.deltaMilli / 1000,
     totalFils: mv.totalCostFils,

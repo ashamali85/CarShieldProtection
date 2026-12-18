@@ -381,7 +381,7 @@ export async function financeReport(db: Db, from: string, to: string, opts: { ca
 
 export async function getFinanceSettings(db: Db) {
   const [row] = await db.select().from(schema.financeSettings).where(eq(schema.financeSettings.id, 1)).limit(1);
-  return row ?? { id: 1, openingCashFils: 0, openingDate: "2026-01-01", updatedAt: new Date() };
+  return row ?? { id: 1, openingCashFils: 0, openingDate: "2026-01-01", lockedThrough: null, schedulesThrough: null, assetLifeMonths: 12, updatedAt: new Date() };
 }
 
 /**

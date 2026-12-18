@@ -11,7 +11,7 @@ export const PERMISSION_AREAS = [
   { area: "inventory", perms: ["inventory.view", "inventory.receive", "inventory.manage"] },
   { area: "services", perms: ["services.view", "services.manage"] },
   { area: "catalog", perms: ["catalog.manage"] },
-  { area: "finance", perms: ["finance.view", "finance.manage"] },
+  { area: "finance", perms: ["finance.view", "finance.manage", "finance.accounting"] },
   { area: "hr", perms: ["hr.view", "hr.manage"] },
   { area: "users", perms: ["users.manage", "roles.manage"] },
   { area: "audit", perms: ["audit.view"] },

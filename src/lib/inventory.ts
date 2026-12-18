@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Db } from "@/db";
 import type { MovementReason, PaymentMethod } from "@/db/schema";
+import { syncLedger } from "@/lib/posting";
 
 /** Records a stock change and updates the cached on-hand quantity. */
 export async function moveStock(
@@ -24,6 +25,11 @@ export async function moveStock(
     unitCostOverrideFils?: number | "uncosted" | null;
     supplier?: string | null;
     paidWith?: PaymentMethod | null;
+    /** Priced restocks: the money account that paid, or the supplier bill it was bought on. Neither when already recorded as an expense. */
+    accountId?: string | null;
+    billId?: string | null;
+    /** Count corrections: why (count, wastage, loss, damage). */
+    adjustReason?: string | null;
   },
 ) {
   if (m.deltaMilli === 0) return;
@@ -39,7 +45,10 @@ export async function moveStock(
   const unitCost =
     purchaseUnit ?? (m.unitCostOverrideFils === "uncosted" ? null : (m.unitCostOverrideFils ?? current));
 
-  await db.insert(schema.inventoryMovements).values({
+  const [moved] = await db.insert(schema.inventoryMovements).values({
+    accountId: isPurchase ? (m.accountId ?? null) : null,
+    billId: isPurchase ? (m.billId ?? null) : null,
+    adjustReason: m.reason === "adjustment" ? (m.adjustReason ?? null) : null,
     itemId: m.itemId,
     deltaMilli: m.deltaMilli,
     reason: m.reason,
@@ -51,7 +60,7 @@ export async function moveStock(
     totalCostFils: isPurchase ? m.purchaseTotalFils! : null,
     supplier: m.supplier ?? null,
     paidWith: isPurchase ? (m.paidWith ?? "cash") : null,
-  });
+  }).returning({ id: schema.inventoryMovements.id });
 
   const items = schema.inventoryItems;
   if (purchaseUnit !== null) {
@@ -71,6 +80,26 @@ export async function moveStock(
       .set({ onHandMilli: sql`${items.onHandMilli} + ${m.deltaMilli}` })
       .where(eq(items.id, m.itemId));
   }
+  await syncLedger(db, "stock", moved.id, m.userId);
+  // The first price for an item also values what was used from it before any cost was known.
+  if (purchaseUnit !== null) await costUncosted(db, m.itemId, m.userId);
+}
+
+/**
+ * Gives a cost to this item's past uses and corrections that had none (recorded before the item
+ * had a price), at the item's current average cost, and posts them. Costs already set never change.
+ */
+export async function costUncosted(db: Db, itemId: string, userId?: string | null): Promise<number> {
+  const [item] = await db.select({ avg: schema.inventoryItems.avgCostFils, cost: schema.inventoryItems.unitCostFils }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
+  const cost = item?.avg ?? item?.cost ?? null;
+  if (cost == null) return 0;
+  const rows = await db
+    .update(schema.inventoryMovements)
+    .set({ unitCostFils: cost })
+    .where(and(eq(schema.inventoryMovements.itemId, itemId), sql`${schema.inventoryMovements.unitCostFils} is null`, sql`${schema.inventoryMovements.reason} <> 'restock'`))
+    .returning({ id: schema.inventoryMovements.id });
+  for (const r of rows) await syncLedger(db, "stock", r.id, userId);
+  return rows.length;
 }
 
 /** Deducts the materials of the given job items, using each service's current material list. */
@@ -283,5 +312,7 @@ export async function reviseMovement(db: Db, movementId: string, next: MovementR
     .update(items)
     .set({ onHandMilli: sql`${items.onHandMilli} + ${dQty}`, avgCostFils: avg, unitCostFils: avg == null ? item.unitCostFils : Math.round(avg) })
     .where(eq(items.id, mv.itemId));
+  await syncLedger(db, "stock", movementId);
+  if (priced) await costUncosted(db, mv.itemId);
   return true;
 }

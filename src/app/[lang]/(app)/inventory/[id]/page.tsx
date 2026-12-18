@@ -18,6 +18,8 @@ import { ActionForm, Field, SubmitButton } from "@/components/forms";
 import { DefinitionList, PageHeader, PageSkeleton } from "@/components/ui";
 import { StockLevel } from "@/components/inventory-form";
 import { can } from "@/lib/auth";
+import { moneyAccounts } from "@/lib/posting";
+import { AccountSelect } from "@/components/finance/account-select";
 
 export default function InventoryItemPage(
   props: PageProps<"/[lang]/inventory/[id]">,
@@ -38,6 +40,7 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
   const canManage = can(user, "inventory.manage");
   const canEditServices = can(user, "services.manage");
   const db = await getDb();
+  const moneyAccountList = can(user, "inventory.receive") ? await moneyAccounts(db, { activeOnly: true }) : [];
 
   const [item] = await db
     .select()
@@ -345,11 +348,11 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                 <Field
                   label={t.inventory.totalCost}
                   name="totalCost"
+                  required
                   inputMode="decimal"
                   dir="ltr"
                   placeholder="0.000"
-                  hint={t.inventory.totalCostHint}
-                  optionalLabel={t.common.optional}
+                  hint={t.finance.stock.costRequired}
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <Field
@@ -375,6 +378,19 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                     </select>
                   </div>
                 </div>
+                <div>
+                  <label htmlFor="f-payWhen" className="label">
+                    {t.finance.stock.payWhen}
+                  </label>
+                  <select id="f-payWhen" name="payWhen" className="input" defaultValue="now">
+                    <option value="now">{t.finance.stock.paidNow}</option>
+                    <option value="later">{t.finance.stock.payLater}</option>
+                    <option value="recorded">{t.finance.stock.recorded}</option>
+                  </select>
+                  <p className="hint">{t.finance.stock.payHint}</p>
+                </div>
+                <AccountSelect label={t.finance.bank.paidFrom} accounts={moneyAccountList} lang={lang} auto={t.finance.bank.auto} />
+                <Field label={t.finance.stock.dueDate} name="dueDate" type="date" optionalLabel={t.common.optional} />
                 <Field
                   label={t.inventory.note}
                   name="note"
@@ -409,6 +425,18 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                   dir="ltr"
                   defaultValue={String(item.onHandMilli / 1000)}
                 />
+                <div>
+                  <label htmlFor="f-adjustReason" className="label">
+                    {t.finance.stock.reason}
+                  </label>
+                  <select id="f-adjustReason" name="adjustReason" className="input" defaultValue="count">
+                    {(["count", "wastage", "loss", "damage"] as const).map((r) => (
+                      <option key={r} value={r}>
+                        {t.finance.stock.reasons[r]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <Field
                   label={t.inventory.note}
                   name="note"

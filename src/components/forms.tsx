@@ -115,7 +115,7 @@ export function Field({
   hint?: string;
   optionalLabel?: string;
 } & React.InputHTMLAttributes<HTMLInputElement>) {
-  const id = `f-${name}`;
+  const id = input.id ?? `f-${name}`;
   return (
     <div>
       <label htmlFor={id} className="label">

@@ -27,6 +27,7 @@ export default function BankPage(props: PageProps<"/[lang]/finance/bank">) {
 async function Bank({ params }: PageProps<"/[lang]/finance/bank">) {
   const { lang, t, user } = await pageContext(params, { perm: "finance.view" });
   const canManage = can(user, "finance.manage");
+  const canAccounting = can(user, "finance.accounting");
   const B = t.finance.bank;
   const today = todayKuwait();
   const db = await getDb();
@@ -184,6 +185,7 @@ async function Bank({ params }: PageProps<"/[lang]/finance/bank">) {
               </ActionForm>
             </section>
 
+            {canAccounting && (
             <section className="card card-pad">
               <h2 className="section-title">{B.openingTitle}</h2>
               <p className="hint mb-4">{B.openingHint}</p>
@@ -198,7 +200,9 @@ async function Bank({ params }: PageProps<"/[lang]/finance/bank">) {
                 </SubmitButton>
               </ActionForm>
             </section>
+            )}
 
+            {canAccounting && (
             <section className="card card-pad">
               <h2 className="section-title">{B.methodsTitle}</h2>
               <p className="hint mb-4">{B.methodsHint}</p>
@@ -211,6 +215,7 @@ async function Bank({ params }: PageProps<"/[lang]/finance/bank">) {
                 </SubmitButton>
               </ActionForm>
             </section>
+            )}
 
             <section className="card card-pad">
               <h2 className="section-title">{B.checkTitle}</h2>

@@ -6,7 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/forms";
 
 type Labels = { recalc: string; approve: string; reopen: string; markPaid: string; delete: string; deleteConfirm: string; cancel: string; saving: string };
 
-export function RunActions({ lang, id, status, labels }: { lang: string; id: string; status: "draft" | "approved" | "paid"; labels: Labels }) {
+export function RunActions({ lang, id, status, labels, accounts = [], paidFrom = "" }: { lang: string; id: string; status: "draft" | "approved" | "paid"; labels: Labels; accounts?: { id: string; name: string }[]; paidFrom?: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const statusButton = (to: string, label: string, cls: string) => (
     <ActionForm action={setPayrollStatus} hidden={{ lang, id, to }} className="contents">
@@ -48,7 +48,21 @@ export function RunActions({ lang, id, status, labels }: { lang: string; id: str
       {status === "approved" && (
         <>
           {statusButton("draft", labels.reopen, "btn-secondary")}
-          {statusButton("paid", labels.markPaid, "btn-primary")}
+          <ActionForm action={setPayrollStatus} hidden={{ lang, id, to: "paid" }} className="flex flex-wrap items-center gap-2">
+            {accounts.length > 0 && (
+              <select name="accountId" aria-label={paidFrom} className="input w-auto min-w-40" defaultValue="">
+                <option value="">{paidFrom}</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <SubmitButton className="btn-primary" pendingLabel={labels.saving}>
+              {labels.markPaid}
+            </SubmitButton>
+          </ActionForm>
         </>
       )}
       {status === "paid" && statusButton("approved", labels.reopen, "btn-secondary")}

@@ -21,7 +21,7 @@ export default function AccountsPage(props: PageProps<"/[lang]/finance/accounts"
 
 async function Accounts({ params, searchParams }: PageProps<"/[lang]/finance/accounts">) {
   const { lang, t, user } = await pageContext(params, { perm: "finance.view" });
-  const canManage = can(user, "finance.manage");
+  const canManage = can(user, "finance.accounting");
   const C = t.finance.coa;
   const db = await getDb();
   const [accounts, categories] = await Promise.all([accountBalances(db, { to: todayKuwait() }), db.select().from(schema.expenseCategories).orderBy(asc(schema.expenseCategories.sortOrder), asc(schema.expenseCategories.nameEn))]);

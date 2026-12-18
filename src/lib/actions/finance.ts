@@ -13,6 +13,10 @@ import { kwdToFils, langFrom, optStr, str, t, UUID_RE } from "./helpers";
 import { audit, changes } from "@/lib/audit";
 import { nextAccountCode } from "@/lib/ledger";
 import { resolveMoneyAccount, resyncCategories, syncLedger } from "@/lib/posting";
+import { syncSchedules } from "@/lib/schedules";
+import { createBill } from "@/lib/bills";
+import { todayKuwait } from "@/lib/dates";
+import { isClosed } from "@/lib/ledger";
 
 async function contractName(id: string) {
   const db = await getDb();
@@ -54,6 +58,7 @@ export async function saveExpense(_: ActionState, fd: FormData): Promise<ActionS
   const X = t(lang).finance.expenses;
   if (!DATE.test(date) || !UUID_RE.test(categoryId) || !description || !amount || !m) return { error: X.invalid };
   const db = await getDb();
+  if (await isClosed(db, date)) return { error: t(lang).finance.journal.locked };
   const [cat] = await db.select({ kind: schema.expenseCategories.kind }).from(schema.expenseCategories).where(eq(schema.expenseCategories.id, categoryId)).limit(1);
   if (!cat) return { error: X.invalid };
   const existing = UUID_RE.test(id) ? (await db.select().from(schema.expenses).where(eq(schema.expenses.id, id)).limit(1))[0] : undefined;
@@ -64,6 +69,19 @@ export async function saveExpense(_: ActionState, fd: FormData): Promise<ActionS
     periodFrom = str(fd, "periodFrom");
     periodTo = str(fd, "periodTo");
     if (!DATE.test(periodFrom) || !DATE.test(periodTo) || periodTo < periodFrom || periodTo > addDaysIso(periodFrom, 5 * 366)) return { error: X.periodInvalid };
+  }
+  if (!UUID_RE.test(id) && str(fd, "payWhen") === "later") {
+    // Bought now, paid later: it becomes a bill owed to the supplier instead of a paid expense.
+    const B = t(lang).finance.bills;
+    const supplier = str(fd, "vendor");
+    const dueDate = str(fd, "dueDate") || date;
+    const [cat] = await db.select({ accountId: schema.expenseCategories.accountId }).from(schema.expenseCategories).where(eq(schema.expenseCategories.id, categoryId)).limit(1);
+    if (!supplier || !cat?.accountId || !DATE.test(dueDate)) return { error: B.invalid };
+    if (dueDate < date) return { error: B.dueBeforeDate };
+    const bill = await createBill(db, { supplier, date, dueDate, description, amountFils: amount, categoryId, reference: optStr(fd, "reference"), userId: user.id });
+    await syncSchedules(db, todayKuwait(), user.id);
+    await audit("bill.create", { type: "bill", id: bill.id, label: bill.code }, { supplier, amountFils: amount, date, dueDate, description });
+    redirect(`/${lang}/finance/bills/${bill.id}`);
   }
   // Paid from the chosen money account, or the usual one for the payment method.
   const accountId = await resolveMoneyAccount(db, str(fd, "accountId"), m);
@@ -76,11 +94,13 @@ export async function saveExpense(_: ActionState, fd: FormData): Promise<ActionS
     }
     await db.update(schema.expenses).set(values).where(eq(schema.expenses.id, id));
     await syncLedger(db, "expense", id, user.id);
+    await syncSchedules(db, todayKuwait(), user.id);
     await audit("expense.update", { type: "expense", id, label: description }, changes(existing, values, ["date", "categoryId", "description", "amountFils", "method", "vendor", "reference", "periodFrom", "periodTo", "accountId"]));
     redirect(back(fd, lang, `/${lang}/finance/expenses`));
   }
   const [row] = await db.insert(schema.expenses).values({ ...values, createdById: user.id }).returning({ id: schema.expenses.id });
   await syncLedger(db, "expense", row.id, user.id);
+  await syncSchedules(db, todayKuwait(), user.id);
   await audit("expense.create", { type: "expense", id: row.id, label: description }, { amountFils: amount, method: m, date, vendor: values.vendor });
   refresh();
   return undefined;
@@ -95,6 +115,7 @@ export async function deleteExpense(_: ActionState, fd: FormData): Promise<Actio
   const gone = await db.delete(schema.expenses).where(eq(schema.expenses.id, id)).returning();
   // The record is gone, so its ledger entry is reversed.
   if (gone[0]) await syncLedger(db, "expense", id, user.id);
+  if (gone[0]) await syncSchedules(db, todayKuwait(), user.id);
   if (gone[0]) await audit("expense.delete", { type: "expense", label: gone[0].description }, { amountFils: gone[0].amountFils, date: gone[0].date });
   refresh();
   return undefined;
@@ -109,6 +130,7 @@ export async function saveCashEntry(_: ActionState, fd: FormData): Promise<Actio
   const m = method(fd);
   if (!DATE.test(date) || !kind || !amount || !m) return { error: t(lang).finance.money.invalid };
   const db = await getDb();
+  if (await isClosed(db, date)) return { error: t(lang).finance.journal.locked };
   // Capital and withdrawals belong to a partner (once partners are set up).
   const partnerId = str(fd, "partnerId");
   const ownerKind = kind === "capital_in" || kind === "owner_drawing";
@@ -261,11 +283,13 @@ export async function saveContract(_: ActionState, fd: FormData): Promise<Action
     if (rates[0] && rates[0].from !== startDate) await db.update(schema.recurringCostRates).set({ effectiveFrom: startDate }).where(eq(schema.recurringCostRates.id, rates[0].id));
     // Payments follow the contract's category.
     await db.update(schema.expenses).set({ categoryId }).where(eq(schema.expenses.contractId, id));
+    await syncSchedules(db, todayKuwait());
     refresh();
     return undefined;
   }
   const [row] = await db.insert(schema.recurringCosts).values(values).returning({ id: schema.recurringCosts.id });
   await db.insert(schema.recurringCostRates).values({ contractId: row.id, effectiveFrom: startDate, monthlyFils: monthly });
+  await syncSchedules(db, todayKuwait());
   await audit("contract.create", { type: "contract", id: row.id, label: name }, { monthlyFils: monthly, startDate, endDate, vendor: values.vendor });
   redirect(`/${lang}/finance/contracts/${row.id}`);
 }
@@ -279,6 +303,7 @@ export async function deleteContract(_: ActionState, fd: FormData): Promise<Acti
   const [{ n }] = await db.select({ n: count() }).from(schema.expenses).where(eq(schema.expenses.contractId, id));
   if (n > 0) return { error: t(lang).finance.contracts.cannotDelete };
   const gone = await db.delete(schema.recurringCosts).where(eq(schema.recurringCosts.id, id)).returning({ name: schema.recurringCosts.name });
+  if (gone[0]) await syncSchedules(db, todayKuwait());
   if (gone[0]) await audit("contract.delete", { type: "contract", label: gone[0].name });
   redirect(`/${lang}/finance/contracts`);
 }
@@ -301,6 +326,7 @@ export async function addContractRate(_: ActionState, fd: FormData): Promise<Act
     .limit(1);
   if (clash) return { error: C.rateExists };
   await db.insert(schema.recurringCostRates).values({ contractId, effectiveFrom, monthlyFils: monthly });
+  await syncSchedules(db, todayKuwait());
   await audit("contract.rate", { type: "contract", id: contractId, label: await contractName(contractId) }, { monthlyFils: monthly, startDate: effectiveFrom });
   refresh();
   return undefined;
@@ -324,6 +350,7 @@ export async function deleteContractRate(_: ActionState, fd: FormData): Promise<
     .delete(schema.recurringCostRates)
     .where(and(eq(schema.recurringCostRates.id, id), eq(schema.recurringCostRates.contractId, contractId)))
     .returning();
+  if (gone[0]) await syncSchedules(db, todayKuwait());
   if (gone[0]) await audit("contract.deleteRate", { type: "contract", id: contractId, label: await contractName(contractId) }, { monthlyFils: gone[0].monthlyFils, startDate: gone[0].effectiveFrom });
   refresh();
   return undefined;
@@ -339,6 +366,7 @@ export async function recordContractPayment(_: ActionState, fd: FormData): Promi
   const m = method(fd);
   if (!UUID_RE.test(contractId) || !DATE.test(date) || !amount || !m) return { error: T.contracts.paymentInvalid };
   const db = await getDb();
+  if (await isClosed(db, date)) return { error: t(lang).finance.journal.locked };
   const [c] = await db.select().from(schema.recurringCosts).where(eq(schema.recurringCosts.id, contractId)).limit(1);
   if (!c) return { error: T.contracts.paymentInvalid };
   const [paid] = await db.insert(schema.expenses).values({
@@ -374,6 +402,8 @@ export async function linkExpenseToContract(_: ActionState, fd: FormData): Promi
     .set({ contractId, categoryId: c.categoryId, periodFrom: null, periodTo: null })
     .where(and(eq(schema.expenses.id, id), isNull(schema.expenses.contractId)))
     .returning({ description: schema.expenses.description, amountFils: schema.expenses.amountFils });
+  // A linked payment now settles the contract's monthly charges instead of counting as a cost by itself.
+  if (linked[0]) await syncLedger(db, "expense", id);
   if (linked[0]) await audit("contract.link", { type: "contract", id: contractId, label: await contractName(contractId) }, { description: linked[0].description, amountFils: linked[0].amountFils });
   refresh();
   return undefined;

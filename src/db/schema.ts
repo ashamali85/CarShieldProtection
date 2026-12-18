@@ -544,6 +544,12 @@ export const inventoryMovements = pgTable(
     /** Restocks only: who it was bought from and how it was paid. */
     supplier: text("supplier"),
     paidWith: paymentMethod("paid_with"),
+    /** Restocks paid on the spot: the money account that paid. Empty when it was billed, or already recorded as an expense. */
+    accountId: uuid("account_id").references(() => glAccounts.id, { onDelete: "restrict" }),
+    /** Restocks bought on credit: the supplier's bill. */
+    billId: uuid("bill_id").references(() => bills.id, { onDelete: "set null" }),
+    /** Count corrections: why the stock changed (count, wastage, loss, damage). */
+    adjustReason: text("adjust_reason"),
     userId: uuid("user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -749,6 +755,10 @@ export const payrollRuns = pgTable(
       .defaultNow(),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** The money account salaries were paid from. */
+    paidAccountId: uuid("paid_account_id").references(() => glAccounts.id, { onDelete: "restrict" }),
+    /** Total end-of-service liability for all staff at the end of this month, worked out when the run is approved. */
+    eosLiabilityFils: integer("eos_liability_fils"),
   },
   (t) => [uniqueIndex("payroll_runs_period_uq").on(t.year, t.month)],
 );
@@ -980,6 +990,12 @@ export const financeSettings = pgTable("finance_settings", {
   id: integer("id").primaryKey().default(1),
   openingCashFils: integer("opening_cash_fils").notNull().default(0),
   openingDate: date("opening_date").notNull(),
+  /** Books are closed up to and including this date: nothing can be posted on or before it. */
+  lockedThrough: date("locked_through"),
+  /** The last day the monthly automatic postings (accruals, amortization, depreciation) were brought up to date. */
+  schedulesThrough: date("schedules_through"),
+  /** Default life given to a new fixed asset, in months. */
+  assetLifeMonths: integer("asset_life_months").notNull().default(12),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -1126,6 +1142,157 @@ export const transfers = pgTable(
 );
 
 export type Transfer = typeof transfers.$inferSelect;
+
+// ─────────────────────────── Suppliers and bills ───────────────────────────
+
+export const suppliers = pgTable("suppliers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  phone: text("phone"),
+  notes: text("notes"),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** Something bought now and paid later. It is owed to the supplier until its payments add up to the amount. */
+export const bills = pgTable(
+  "bills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Display number, e.g. BILL-2026-0001. */
+    code: text("code").notNull().unique(),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "restrict" }),
+    date: date("date").notNull(),
+    dueDate: date("due_date").notNull(),
+    description: text("description").notNull(),
+    amountFils: integer("amount_fils").notNull(),
+    /** What it was for: an expense category … */
+    categoryId: uuid("category_id").references(() => expenseCategories.id, { onDelete: "restrict" }),
+    /** … or, for stock bought on credit, the ledger account directly (inventory). */
+    accountId: uuid("account_id").references(() => glAccounts.id, { onDelete: "restrict" }),
+    reference: text("reference"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("bills_supplier_idx").on(t.supplierId), index("bills_due_idx").on(t.dueDate)],
+);
+
+export const billPayments = pgTable(
+  "bill_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    billId: uuid("bill_id")
+      .notNull()
+      .references(() => bills.id, { onDelete: "restrict" }),
+    date: date("date").notNull(),
+    amountFils: integer("amount_fils").notNull(),
+    method: paymentMethod("method").notNull(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => glAccounts.id, { onDelete: "restrict" }),
+    reference: text("reference"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("bill_payments_bill_idx").on(t.billId)],
+);
+
+/**
+ * One month's automatic posting for something that builds up over time: a recurring cost's
+ * monthly charge ("accrual"), a prepaid expense's monthly share ("amortization"), or a fixed
+ * asset's monthly depreciation ("depreciation"). `refId` is the contract, expense or asset.
+ */
+export const ledgerSchedules = pgTable(
+  "ledger_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull(),
+    refId: uuid("ref_id").notNull(),
+    /** "YYYY-MM". */
+    month: text("month").notNull(),
+    amountFils: integer("amount_fils").notNull(),
+  },
+  (t) => [uniqueIndex("ledger_schedules_uq").on(t.kind, t.refId, t.month)],
+);
+
+/** The fixed asset register. Each asset loses value evenly over its life (straight line). */
+export const fixedAssets = pgTable("fixed_assets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  acquiredOn: date("acquired_on").notNull(),
+  costFils: integer("cost_fils").notNull(),
+  lifeMonths: integer("life_months").notNull(),
+  /** The expense that bought it, when it came from one. */
+  expenseId: uuid("expense_id")
+    .unique()
+    .references(() => expenses.id, { onDelete: "cascade" }),
+  /** … or the supplier bill that bought it. */
+  billId: uuid("bill_id")
+    .unique()
+    .references(() => bills.id, { onDelete: "cascade" }),
+  /** Set when it is sold or scrapped: depreciation stops after this date. */
+  disposedOn: date("disposed_on"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** A bank statement checked against the books: which ledger lines it confirmed. */
+export const reconciliations = pgTable("reconciliations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => glAccounts.id, { onDelete: "restrict" }),
+  statementDate: date("statement_date").notNull(),
+  statementBalanceFils: integer("statement_balance_fils").notNull(),
+  createdById: uuid("created_by_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const reconciledLines = pgTable("reconciled_lines", {
+  lineId: uuid("line_id")
+    .primaryKey()
+    .references(() => journalLines.id, { onDelete: "cascade" }),
+  reconciliationId: uuid("reconciliation_id")
+    .notNull()
+    .references(() => reconciliations.id, { onDelete: "cascade" }),
+});
+
+/** A financial year that has been closed: its profit moved to retained earnings (and, if shared out, to the partners). */
+export const yearClosings = pgTable("year_closings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  year: integer("year").notNull().unique(),
+  profitFils: integer("profit_fils").notNull(),
+  /** True once the year's profit has been shared out to the partners' current accounts. */
+  allocated: boolean("allocated").notNull().default(false),
+  createdById: uuid("created_by_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export type Supplier = typeof suppliers.$inferSelect;
+export type Bill = typeof bills.$inferSelect;
+export type BillPayment = typeof billPayments.$inferSelect;
+export type FixedAsset = typeof fixedAssets.$inferSelect;
 export type Partner = typeof partners.$inferSelect;
 export type MoneyKind = (typeof moneyKind.enumValues)[number];
 export type GlAccount = typeof glAccounts.$inferSelect;

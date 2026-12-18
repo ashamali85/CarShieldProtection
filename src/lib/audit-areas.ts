@@ -7,7 +7,7 @@ export const AUDIT_AREAS = {
   customers: ["customer", "vehicle"],
   catalog: ["service", "catalog"],
   inventory: ["inventory"],
-  finance: ["expense", "cash", "finance", "contract", "transfer"],
+  finance: ["expense", "cash", "finance", "contract", "transfer", "partner", "supplier", "bill", "stock", "asset", "journal", "reconcile", "period"],
   hr: ["employee", "leave", "payroll", "hr"],
 } as const;
 

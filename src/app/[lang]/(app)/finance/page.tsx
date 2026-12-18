@@ -1,15 +1,17 @@
 import { Suspense } from "react";
-import { SERVICE_CATEGORIES } from "@/lib/service-categories";
 import Link from "next/link";
-import { getDb } from "@/db";
-import { formatMoney } from "@/i18n";
+import { eq, sql } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import { formatDate, formatMoney } from "@/i18n";
 import { pageContext } from "@/lib/page";
 import { todayKuwait } from "@/lib/dates";
 import { addDaysIso } from "@/lib/hr";
-import { cashAt, contractStatuses, financeReport, getFinanceSettings, prepaidExpenses, receivables } from "@/lib/finance";
 import { parsePeriod, periodQuery, previousPeriod } from "@/lib/period";
 import { periodLabels, periodTitle, pickerYears } from "@/lib/finance-ui";
 import { pct } from "@/lib/finance-lines";
+import { accountBalances, naturalBalance } from "@/lib/ledger";
+import { ensureSchedules } from "@/lib/schedules";
+import { profitAndLoss, profitByMonth } from "@/lib/statements";
 import { PageHeader, PageSkeleton } from "@/components/ui";
 import { PeriodPicker } from "@/components/finance/period-picker";
 import { MonthChart, ShareBars } from "@/components/finance/month-chart";
@@ -34,84 +36,157 @@ function Kpi({ label, value, change, good, hint, tone, href }: { label: string; 
   );
 }
 
+/** Everything here is read from the ledger, so it agrees with the reports. */
 async function Dashboard({ params, searchParams }: PageProps<"/[lang]/finance">) {
   const { lang, t } = await pageContext(params, { perm: "finance.view" });
-  const D = t.finance.dashboard;
+  const D = t.finance.dash;
   const today = todayKuwait();
   const period = parsePeriod(await searchParams, today);
   const prevRange = previousPeriod(period);
   const db = await getDb();
-  const yearFrom = `${period.year}-01-01`;
-  const yearTo = `${period.year}-12-31`;
-  // Cash figures count only from the opening-balance date, matching the cash-flow page.
-  const { openingDate } = await getFinanceSettings(db);
-  const opt = { cashFrom: openingDate };
-  const [cur, prev, year, cashNow, owed, years, contracts, prepaid] = await Promise.all([
-    financeReport(db, period.from, period.to, opt),
-    financeReport(db, prevRange.from, prevRange.to, opt),
-    financeReport(db, yearFrom, yearTo, opt),
-    cashAt(db, addDaysIso(today, 1)),
-    receivables(db),
+  await ensureSchedules(db, today);
+  const paidOnBills = db
+    .select({ billId: schema.billPayments.billId, amount: sql<string>`sum(${schema.billPayments.amountFils})`.as("amount") })
+    .from(schema.billPayments)
+    .groupBy(schema.billPayments.billId)
+    .as("paid_on_bills");
+  const [balances, cur, prev, months, years, partners, bills] = await Promise.all([
+    accountBalances(db, { to: today }),
+    profitAndLoss(db, period.from, period.to),
+    profitAndLoss(db, prevRange.from, prevRange.to),
+    profitByMonth(db, period.year),
     pickerYears(db, +today.slice(0, 4)),
-    contractStatuses(db, today),
-    prepaidExpenses(db, today),
+    db.select().from(schema.partners).orderBy(schema.partners.createdAt, schema.partners.id),
+    db
+      .select({ id: schema.bills.id, code: schema.bills.code, due: schema.bills.dueDate, amount: schema.bills.amountFils, paid: paidOnBills.amount, supplier: schema.suppliers.name })
+      .from(schema.bills)
+      .innerJoin(schema.suppliers, eq(schema.suppliers.id, schema.bills.supplierId))
+      .leftJoin(paidOnBills, eq(paidOnBills.billId, schema.bills.id)),
   ]);
-  const owedContracts = contracts.reduce((a, s) => a + Math.max(s.balance, 0), 0);
   const money = (f: number) => formatMoney(Math.round(f), lang);
   const signed = (f: number) => (f < 0 ? `−${money(-f)}` : money(f));
-  const c = cur.total;
-  const p = prev.total;
+  const name = (a: { nameEn: string; nameAr: string }) => (lang === "ar" ? a.nameAr : a.nameEn);
+  const sys = (key: string) => balances.find((a) => a.systemKey === key)?.balance ?? 0;
+  const byId = new Map(balances.map((a) => [a.id, a]));
+  const moneyAccounts = balances.filter((a) => a.type === "asset" && a.moneyKind != null && (a.active || a.balance !== 0));
+  const cash = moneyAccounts.reduce((n, a) => n + a.balance, 0);
+  const openBills = bills.map((b) => ({ ...b, balance: b.amount - Number(b.paid ?? 0) })).filter((b) => b.balance > 0);
+  const weekEnd = addDaysIso(today, 7);
+  const dueSoon = openBills.filter((b) => b.due <= weekEnd).sort((a, b) => a.due.localeCompare(b.due));
+  const overdue = openBills.filter((b) => b.due < today).reduce((n, b) => n + b.balance, 0);
   const change = (now: number, before: number, costLike = false) => {
     if (now === before) return { change: undefined, good: null };
     const d = now - before;
     return { change: `${d > 0 ? "▲" : "▼"} ${money(Math.abs(d))} ${D.vsPrevious}`, good: costLike ? d < 0 : d > 0 };
   };
   const q = periodQuery(period);
-  const catName = (code: string) => {
-    const x = cur.categories.find((k) => k.code === code);
-    return x ? (lang === "ar" ? x.nameAr : x.nameEn) : code;
-  };
-  const expenseMix = [
-    { label: t.finance.pnl.materials, value: c.materials },
-    { label: t.finance.pnl.payroll, value: c.payrollFixed + c.payrollExtra + c.employerPifss },
-    ...Object.entries(c.opexByCategory).map(([code, v]) => ({ label: catName(code), value: v })),
-    { label: t.finance.pnl.stockLoss, value: c.stockLoss },
-  ];
-  const revenueMix = SERVICE_CATEGORIES.map((k) => ({ label: t.services.categories[k], value: c.revenueByCategory[k] }));
-  const short = (key: string) =>
-    new Intl.DateTimeFormat(lang === "ar" ? "ar-KW-u-nu-latn" : "en-GB", { month: "short", timeZone: "UTC" }).format(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, 1));
+  const base = `/${lang}/finance`;
+  const short = (key: string) => new Intl.DateTimeFormat(lang === "ar" ? "ar-KW-u-nu-latn" : "en-GB", { month: "short", timeZone: "UTC" }).format(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, 1));
+  const year = months.reduce((n, m) => ({ revenue: n.revenue + m.revenue, cogs: n.cogs + m.cogs, expenses: n.expenses + m.expenses, net: n.net + m.net }), { revenue: 0, cogs: 0, expenses: 0, net: 0 });
 
   return (
     <>
-      <PageHeader title={`${t.finance.title} · ${periodTitle(period, lang)}`} subtitle={D.subtitle} />
-      <PeriodPicker lang={lang} {...period} years={years} labels={periodLabels(t)} />
-
+      <PageHeader title={t.finance.title} subtitle={t.finance.reports.subtitle} />
+      <h2 className="section-title mb-3">
+        {D.today} · <span className="num">{formatDate(today, lang)}</span>
+      </h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label={D.revenue} value={money(c.netRevenue)} {...change(c.netRevenue, p.netRevenue)} />
-        <Kpi label={D.grossProfit} value={signed(c.grossProfit)} {...change(c.grossProfit, p.grossProfit)} hint={`${t.finance.pnl.grossMargin}: ${pct(c.grossProfit, c.netRevenue)}`} />
-        <Kpi label={D.expenses} value={money(c.totalOpex)} {...change(c.totalOpex, p.totalOpex, true)} />
+        <Kpi label={D.cash} value={signed(cash)} tone={cash < 0 ? "neg" : undefined} href={`${base}/bank`} />
+        <Kpi label={D.owedToUs} value={money(sys("receivable"))} href={`${base}/receivables`} />
         <Kpi
-          label={c.netProfit < 0 ? D.netLoss : D.netProfit}
-          value={signed(c.netProfit)}
-          tone={c.netProfit < 0 ? "neg" : undefined}
-          {...change(c.netProfit, p.netProfit)}
-          hint={`${D.margin}: ${pct(c.netProfit, c.netRevenue)}`}
+          label={D.weOwe}
+          value={money(-sys("payable"))}
+          href={`${base}/bills`}
+          hint={overdue > 0 ? D.overdue.replace("{amount}", money(overdue)) : D.dueWeek.replace("{amount}", money(dueSoon.reduce((n, b) => n + b.balance, 0)))}
+          tone={overdue > 0 ? "neg" : undefined}
         />
-        <Kpi label={D.cashIn} value={money(c.cash.in)} {...change(c.cash.in, p.cash.in)} />
-        <Kpi label={D.cashOut} value={money(c.cash.out)} {...change(c.cash.out, p.cash.out, true)} />
-        <Kpi label={D.cashBalance} value={signed(cashNow)} tone={cashNow < 0 ? "neg" : undefined} hint={new Intl.DateTimeFormat(lang === "ar" ? "ar-KW-u-nu-latn" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuwait" }).format(new Date())} />
-        <Kpi label={D.receivables} value={money(owed)} hint={D.receivablesHint} />
-        {contracts.length > 0 && (
-          <Kpi label={D.owedContracts} value={money(owedContracts)} tone={owedContracts > 0 ? "neg" : undefined} hint={D.owedContractsHint} href={`/${lang}/finance/contracts`} />
-        )}
-        {prepaid > 0 && <Kpi label={D.prepaid} value={money(prepaid)} hint={D.prepaidHint} />}
+        <Kpi label={D.stock} value={money(sys("inventory"))} href={`${base}/stock`} />
+      </div>
+
+      <div className="mt-4 grid gap-6 lg:grid-cols-3">
+        <section className="card min-w-0">
+          <h3 className="section-title border-b border-line px-4 py-3.5 sm:px-6">{D.accounts}</h3>
+          <ul className="divide-y divide-line">
+            {moneyAccounts.map((a) => (
+              <li key={a.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-sm sm:px-6">
+                <Link href={`${base}/ledger?account=${a.id}`} className="link">
+                  {name(a)}
+                </Link>
+                <span className={`num font-medium whitespace-nowrap ${a.balance < 0 ? "text-red-700" : ""}`}>{signed(a.balance)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="card min-w-0">
+          <h3 className="section-title border-b border-line px-4 py-3.5 sm:px-6">{D.billsDue}</h3>
+          {dueSoon.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-muted sm:px-6">{D.noBills}</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {dueSoon.slice(0, 8).map((b) => (
+                <li key={b.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-sm sm:px-6">
+                  <Link href={`${base}/bills/${b.id}`} className="link auto-dir min-w-0 truncate">
+                    {b.supplier}
+                  </Link>
+                  <span className={`num whitespace-nowrap ${b.due < today ? "text-red-700" : "text-muted"}`}>{formatDate(b.due, lang)}</span>
+                  <span className="num font-medium whitespace-nowrap">{money(b.balance)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="card min-w-0">
+          <h3 className="section-title border-b border-line px-4 py-3.5 sm:px-6">{D.partners}</h3>
+          {partners.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-muted sm:px-6">{t.finance.assets.none}</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th />
+                    <th className="text-end">{D.capital}</th>
+                    <th className="text-end">{D.current}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {partners.map((p) => (
+                    <tr key={p.id}>
+                      <td className="auto-dir">
+                        <Link href={`${base}/partners`} className="link">
+                          {lang === "ar" ? p.nameAr : p.name}
+                        </Link>
+                      </td>
+                      <td className="num text-end whitespace-nowrap">{signed(naturalBalance("equity", byId.get(p.capitalAccountId)?.balance ?? 0))}</td>
+                      <td className="num text-end whitespace-nowrap">{signed(naturalBalance("equity", byId.get(p.currentAccountId)?.balance ?? 0))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <h2 className="section-title mt-8 mb-3">
+        {D.period} · {periodTitle(period, lang)}
+      </h2>
+      <PeriodPicker lang={lang} {...period} years={years} labels={periodLabels(t)} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label={D.revenue} value={money(cur.totalRevenue)} {...change(cur.totalRevenue, prev.totalRevenue)} />
+        <Kpi label={D.gross} value={signed(cur.gross)} {...change(cur.gross, prev.gross)} hint={`${t.finance.pnl.grossMargin}: ${pct(cur.gross, cur.totalRevenue)}`} />
+        <Kpi label={D.costs} value={money(cur.totalExpenses)} {...change(cur.totalExpenses, prev.totalExpenses, true)} />
+        <Kpi label={cur.net < 0 ? D.netLoss : D.net} value={signed(cur.net)} tone={cur.net < 0 ? "neg" : undefined} {...change(cur.net, prev.net)} hint={`${t.finance.pnl.netMargin}: ${pct(cur.net, cur.totalRevenue)}`} />
       </div>
       <p className="mt-2 flex flex-wrap justify-end gap-4 text-sm">
-        <Link href={`/${lang}/finance/pnl${q}`} className="link">
-          {D.viewPnl} →
+        <Link href={`${base}/pnl${q}`} className="link">
+          {t.finance.tabs.pnl} →
         </Link>
-        <Link href={`/${lang}/finance/cashflow${q}`} className="link">
-          {D.viewCash} →
+        <Link href={`${base}/balance-sheet${q}`} className="link">
+          {t.finance.tabs.balanceSheet} →
+        </Link>
+        <Link href={`${base}/cashflow${q}`} className="link">
+          {t.finance.tabs.cashflow} →
         </Link>
       </p>
 
@@ -120,21 +195,12 @@ async function Dashboard({ params, searchParams }: PageProps<"/[lang]/finance">)
           <h2 className="section-title mb-4">
             {D.byMonth} · {period.year}
           </h2>
-          <MonthChart
-            data={year.months.map((m) => ({ label: short(m.key), revenue: m.figures.netRevenue, costs: m.figures.materials + m.figures.totalOpex, profit: m.figures.netProfit }))}
-            labels={{ revenue: D.revenue, costs: `${t.finance.pnl.cogs} + ${D.expenses}`, profit: D.netProfit }}
-          />
+          <MonthChart data={months.map((m) => ({ label: short(m.key), revenue: m.revenue, costs: m.cogs + m.expenses, profit: m.net }))} labels={{ revenue: D.revenue, costs: `${t.finance.pnl.cogs} + ${D.costs}`, profit: D.net }} />
         </section>
-        <div className="grid min-w-0 content-start gap-6 [&>*]:min-w-0">
-          <section className="card card-pad">
-            <h2 className="section-title mb-4">{D.revenueMix}</h2>
-            <ShareBars items={revenueMix} money={money} empty={D.noData} />
-          </section>
-          <section className="card card-pad">
-            <h2 className="section-title mb-4">{D.expenseMix}</h2>
-            <ShareBars items={expenseMix} money={money} empty={D.noData} />
-          </section>
-        </div>
+        <section className="card card-pad min-w-0">
+          <h2 className="section-title mb-4">{D.costMix}</h2>
+          <ShareBars items={[...cur.cogs, ...cur.expenses].map((a) => ({ label: name(a), value: a.balance }))} money={money} empty={D.noData} />
+        </section>
       </div>
 
       <section className="card mt-6">
@@ -142,41 +208,38 @@ async function Dashboard({ params, searchParams }: PageProps<"/[lang]/finance">)
           {D.byMonth} · {period.year}
         </h2>
         <div className="table-wrap">
-          <table className="table min-w-[48rem]">
+          <table className="table min-w-[40rem]">
             <thead>
               <tr>
                 <th>{t.hr.payroll.period}</th>
                 <th className="text-end">{D.revenue}</th>
-                <th className="text-end">{D.grossProfit}</th>
-                <th className="text-end">{D.expenses}</th>
-                <th className="text-end">{D.netProfit}</th>
-                <th className="text-end">{t.finance.cashflow.net}</th>
+                <th className="text-end">{D.gross}</th>
+                <th className="text-end">{D.costs}</th>
+                <th className="text-end">{D.net}</th>
               </tr>
             </thead>
             <tbody>
-              {year.months.map((m) => (
+              {months.map((m) => (
                 <tr key={m.key}>
                   <td>
-                    <Link href={`/${lang}/finance?p=month&y=${m.key.slice(0, 4)}&m=${+m.key.slice(5, 7)}`} className="link">
+                    <Link href={`${base}?p=month&y=${m.key.slice(0, 4)}&m=${+m.key.slice(5, 7)}`} className="link">
                       {monthLabel(+m.key.slice(0, 4), +m.key.slice(5, 7), lang)}
                     </Link>
                   </td>
-                  <td className="num text-end">{money(m.figures.netRevenue)}</td>
-                  <td className="num text-end">{signed(m.figures.grossProfit)}</td>
-                  <td className="num text-end">{money(m.figures.totalOpex)}</td>
-                  <td className={`num text-end font-medium ${m.figures.netProfit < 0 ? "text-red-700" : ""}`}>{signed(m.figures.netProfit)}</td>
-                  <td className={`num text-end ${m.figures.cash.net < 0 ? "text-red-700" : ""}`}>{signed(m.figures.cash.net)}</td>
+                  <td className="num text-end">{money(m.revenue)}</td>
+                  <td className="num text-end">{signed(m.revenue - m.cogs)}</td>
+                  <td className="num text-end">{money(m.expenses)}</td>
+                  <td className={`num text-end font-medium ${m.net < 0 ? "text-red-700" : ""}`}>{signed(m.net)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr className="font-semibold">
                 <td className="px-4 py-3">{t.common.total}</td>
-                <td className="num px-4 py-3 text-end">{money(year.total.netRevenue)}</td>
-                <td className="num px-4 py-3 text-end">{signed(year.total.grossProfit)}</td>
-                <td className="num px-4 py-3 text-end">{money(year.total.totalOpex)}</td>
-                <td className={`num px-4 py-3 text-end ${year.total.netProfit < 0 ? "text-red-700" : ""}`}>{signed(year.total.netProfit)}</td>
-                <td className="num px-4 py-3 text-end">{signed(year.total.cash.net)}</td>
+                <td className="num px-4 py-3 text-end">{money(year.revenue)}</td>
+                <td className="num px-4 py-3 text-end">{signed(year.revenue - year.cogs)}</td>
+                <td className="num px-4 py-3 text-end">{money(year.expenses)}</td>
+                <td className={`num px-4 py-3 text-end ${year.net < 0 ? "text-red-700" : ""}`}>{signed(year.net)}</td>
               </tr>
             </tfoot>
           </table>
