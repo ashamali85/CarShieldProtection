@@ -41,6 +41,15 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
   const canEditServices = can(user, "services.manage");
   const db = await getDb();
   const moneyAccountList = can(user, "inventory.receive") ? await moneyAccounts(db, { activeOnly: true }) : [];
+  const stockExpenses = can(user, "inventory.receive")
+    ? await db
+        .select({ id: schema.expenses.id, date: schema.expenses.date, vendor: schema.expenses.vendor, description: schema.expenses.description, amountFils: schema.expenses.amountFils })
+        .from(schema.expenses)
+        .innerJoin(schema.expenseCategories, eq(schema.expenseCategories.id, schema.expenses.categoryId))
+        .where(eq(schema.expenseCategories.kind, "inventory"))
+        .orderBy(desc(schema.expenses.date))
+        .limit(50)
+    : [];
 
   const [item] = await db
     .select()
@@ -385,12 +394,28 @@ async function ItemDetail({ params }: PageProps<"/[lang]/inventory/[id]">) {
                   <select id="f-payWhen" name="payWhen" className="input" defaultValue="now">
                     <option value="now">{t.finance.stock.paidNow}</option>
                     <option value="later">{t.finance.stock.payLater}</option>
-                    <option value="recorded">{t.finance.stock.recorded}</option>
+                    {stockExpenses.length > 0 && <option value="expense">{t.finance.stock.throughExpense}</option>}
                   </select>
                   <p className="hint">{t.finance.stock.payHint}</p>
                 </div>
                 <AccountSelect label={t.finance.bank.paidFrom} accounts={moneyAccountList} lang={lang} auto={t.finance.bank.auto} />
                 <Field label={t.finance.stock.dueDate} name="dueDate" type="date" optionalLabel={t.common.optional} />
+                {stockExpenses.length > 0 && (
+                  <div>
+                    <label htmlFor="f-expenseId" className="label">
+                      {t.finance.stock.expense}
+                    </label>
+                    <select id="f-expenseId" name="expenseId" className="input" defaultValue="">
+                      <option value="">—</option>
+                      {stockExpenses.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {formatDate(x.date, lang)} · {x.vendor ?? x.description} · {formatMoney(x.amountFils, lang)}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="hint">{t.finance.stock.expenseHint}</p>
+                  </div>
+                )}
                 <Field
                   label={t.inventory.note}
                   name="note"

@@ -95,6 +95,26 @@ const costed = await costUncosted(db, glue.id);
 b = await bal();
 ok(costed === 1 && b["5000"] === 205000, "once the item has a cost, its earlier use is counted (5.000)");
 
+// ---- Stock paid through an expense: the money is counted once, with the expense.
+await client.exec("insert into expense_categories (code,name_en,name_ar,kind,sort_order,account_id) values ('inventory_purchases','Inventory purchases','مشتريات مخزون','inventory',95,(select id from gl_accounts where system_key='inventory'))");
+const stockCat = await cat("inventory_purchases");
+const [order] = await db.insert(schema.expenses).values({ date: TODAY, categoryId: stockCat.id, description: "Film order", amountFils: 600000, method: "transfer", accountId: bank.id }).returning();
+await syncLedger(db, "expense", order.id);
+const bankBefore = (await bal())["1010"];
+const [tint] = await db.insert(schema.inventoryItems).values({ nameEn: "Tint", nameAr: "تظليل", unit: "sqm" }).returning();
+await moveStock(db, { itemId: tint.id, deltaMilli: 60000, reason: "restock", purchaseTotalFils: 600000, expenseId: order.id, paidWith: "transfer" });
+b = await bal();
+const [linkedRow] = await db.select().from(schema.inventoryMovements).where(eq(schema.inventoryMovements.expenseId, order.id));
+ok(b["1010"] === bankBefore && b["1300"] === 1195000 + 600000 && linkedRow.paidWith === null, "stock linked to an expense: in stock once, bank charged once, no payment method on the receipt");
+ok((await profitAndLoss(db, TODAY, TODAY)).expenses.every((a) => a.code !== "1300"), "a stock-purchase expense is not a cost on the profit report");
+await moveStock(db, { itemId: tint.id, deltaMilli: -10000, reason: "job" });
+b = await bal();
+ok(b["5000"] === 305000, "it becomes a cost only when used on a job (10 of 60 sqm = 100.000)");
+const cfStock = await cashFlow(db, TODAY, TODAY);
+const bought = cfStock.operating.find((x) => x.label === "purchases")?.amount;
+const usedUp = cfStock.operating.find((x) => x.label === "used")?.amount;
+ok(bought === -(1000000 + 500000 + 600000) && usedUp === 200000 + 100000 + 5000 + 100000 && cfStock.ties, `cash flow shows purchases (${bought! / 1000}) and stock used (${usedUp! / 1000}) separately and still ties`);
+
 // ---- Month-by-month postings.
 const start = `${monthsBack(2)}-01`;
 const [lease] = await db.insert(schema.recurringCosts).values({ name: "Shop rent", categoryId: rent.id, startDate: start, dueDay: 1 }).returning();

@@ -19,7 +19,7 @@ type Text = {
   kind: string;
   addCategory: string;
   postsTo: string;
-  kinds: { operating: string; asset: string };
+  kinds: { operating: string; asset: string; inventory: string };
 };
 
 /** A ledger account offered in the category form. */
@@ -52,7 +52,7 @@ export function OpeningForm({ lang, cash, date, text }: { lang: string; cash: nu
   );
 }
 
-export type CategoryRow = { id: string; nameEn: string; nameAr: string; kind: "operating" | "asset"; active: boolean; accountId: string | null };
+export type CategoryRow = { id: string; nameEn: string; nameAr: string; kind: "operating" | "asset" | "inventory"; active: boolean; accountId: string | null };
 
 function CategoryFields({ row, text, accounts }: { row?: CategoryRow; text: Text; accounts?: AccountOption[] }) {
   const id = row?.id ?? "new";
@@ -67,6 +67,7 @@ function CategoryFields({ row, text, accounts }: { row?: CategoryRow; text: Text
         <select id={`kind-${id}`} name="kind" defaultValue={row?.kind ?? "operating"} className="input">
           <option value="operating">{text.kinds.operating}</option>
           <option value="asset">{text.kinds.asset}</option>
+          <option value="inventory">{text.kinds.inventory}</option>
         </select>
       </div>
       {row && accounts && (

@@ -28,6 +28,8 @@ export async function moveStock(
     /** Priced restocks: the money account that paid, or the supplier bill it was bought on. Neither when already recorded as an expense. */
     accountId?: string | null;
     billId?: string | null;
+    /** Priced restocks paid through an expense that is already recorded. */
+    expenseId?: string | null;
     /** Count corrections: why (count, wastage, loss, damage). */
     adjustReason?: string | null;
   },
@@ -48,6 +50,7 @@ export async function moveStock(
   const [moved] = await db.insert(schema.inventoryMovements).values({
     accountId: isPurchase ? (m.accountId ?? null) : null,
     billId: isPurchase ? (m.billId ?? null) : null,
+    expenseId: isPurchase ? (m.expenseId ?? null) : null,
     adjustReason: m.reason === "adjustment" ? (m.adjustReason ?? null) : null,
     itemId: m.itemId,
     deltaMilli: m.deltaMilli,
@@ -59,7 +62,8 @@ export async function moveStock(
     unitCostFils: unitCost,
     totalCostFils: isPurchase ? m.purchaseTotalFils! : null,
     supplier: m.supplier ?? null,
-    paidWith: isPurchase ? (m.paidWith ?? "cash") : null,
+    // Only a restock that itself took money out has a payment method.
+    paidWith: isPurchase && m.accountId && !m.expenseId ? (m.paidWith ?? "cash") : null,
   }).returning({ id: schema.inventoryMovements.id });
 
   const items = schema.inventoryItems;

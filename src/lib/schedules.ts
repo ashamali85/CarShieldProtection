@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { schema } from "@/db";
 import type { Db } from "@/db";
+import { ensureInventoryCategory } from "@/lib/finance";
 import { accrueByMonth, rateSegments, spreadByMonth } from "@/lib/accrual";
 import { isFixedAssetAccount, monthEnd, syncAll, syncLedger } from "@/lib/posting";
 
@@ -119,6 +120,7 @@ async function wantedRows(db: Db, today: string): Promise<Want[]> {
  * Safe to call as often as needed: when nothing has changed it posts nothing.
  */
 export async function syncSchedules(db: Db, today: string, userId?: string | null): Promise<number> {
+  await ensureInventoryCategory(db);
   await syncAssetRegister(db);
   const [settings] = await db.select({ locked: schema.financeSettings.lockedThrough }).from(schema.financeSettings).limit(1);
   const locked = settings?.locked ?? null;

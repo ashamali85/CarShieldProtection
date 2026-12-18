@@ -11,7 +11,7 @@ import type { ActionState } from "@/components/forms";
 import { addDaysIso } from "@/lib/hr";
 import { kwdToFils, langFrom, optStr, str, t, UUID_RE } from "./helpers";
 import { audit, changes } from "@/lib/audit";
-import { nextAccountCode } from "@/lib/ledger";
+import { nextAccountCode, systemAccount } from "@/lib/ledger";
 import { resolveMoneyAccount, resyncCategories, syncLedger } from "@/lib/posting";
 import { syncSchedules } from "@/lib/schedules";
 import { createBill } from "@/lib/bills";
@@ -61,6 +61,9 @@ export async function saveExpense(_: ActionState, fd: FormData): Promise<ActionS
   if (await isClosed(db, date)) return { error: t(lang).finance.journal.locked };
   const [cat] = await db.select({ kind: schema.expenseCategories.kind }).from(schema.expenseCategories).where(eq(schema.expenseCategories.id, categoryId)).limit(1);
   if (!cat) return { error: X.invalid };
+  const existing0 = UUID_RE.test(id) ? (await db.select({ categoryId: schema.expenses.categoryId }).from(schema.expenses).where(eq(schema.expenses.id, id)).limit(1))[0] : undefined;
+  // Stock is bought in Inventory, so its cost follows the stock; only an expense already there may stay.
+  if (cat.kind === "inventory" && existing0?.categoryId !== categoryId) return { error: t(lang).finance.stock.useRestock };
   const existing = UUID_RE.test(id) ? (await db.select().from(schema.expenses).where(eq(schema.expenses.id, id)).limit(1))[0] : undefined;
   // Optional period the payment covers. Not used for assets or contract payments.
   let periodFrom: string | null = null;
@@ -189,7 +192,8 @@ export async function saveExpenseCategory(_: ActionState, fd: FormData): Promise
   const id = str(fd, "id");
   const nameEn = str(fd, "nameEn");
   const nameAr = str(fd, "nameAr");
-  const kind = str(fd, "kind") === "asset" ? ("asset" as const) : ("operating" as const);
+  const kindRaw = str(fd, "kind");
+  const kind = kindRaw === "asset" ? ("asset" as const) : kindRaw === "inventory" ? ("inventory" as const) : ("operating" as const);
   if (!nameEn || !nameAr) return { error: S.invalid };
   const db = await getDb();
   const [clash] = await db
@@ -214,6 +218,8 @@ export async function saveExpenseCategory(_: ActionState, fd: FormData): Promise
       if (!a) return { error: S.invalid };
       accountId = a.id;
     }
+    // Stock purchases always post to Inventory.
+    if (kind === "inventory") accountId = (await systemAccount(db, "inventory")).id;
     await db.update(schema.expenseCategories).set({ nameEn, nameAr, kind, active: fd.get("active") === "on", accountId }).where(eq(schema.expenseCategories.id, id));
     if (accountId !== before.accountId) {
       // Every expense already recorded in this category moves to the new account.
@@ -231,6 +237,7 @@ export async function saveExpenseCategory(_: ActionState, fd: FormData): Promise
     const code = `${nameEn.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "cat"}_${Date.now().toString(36)}`;
     // A running cost posts to its own expense account; an asset purchase is assigned to an account when it is reclassified.
     let accountId: string | null = null;
+    if (kind === "inventory") accountId = (await systemAccount(db, "inventory")).id;
     if (kind === "operating") {
       const accountCode = await nextAccountCode(db, 6100, 6890);
       if (!accountCode) return { error: S.invalid };

@@ -43,7 +43,7 @@ export function ExpenseForm({
             —
           </option>
           {categories
-            .filter((c) => c.active || c.id === e?.categoryId)
+            .filter((c) => (c.kind === "inventory" ? c.id === e?.categoryId : c.active || c.id === e?.categoryId))
             .map((c) => (
               <option key={c.id} value={c.id}>
                 {name(c)}

@@ -89,7 +89,7 @@ export function balanceSheetLines(cur: BalanceSheet, prev: BalanceSheet, t: Dict
 
 export type CashFlow = {
   profit: number;
-  operating: { account: AccountBalance; amount: number }[];
+  operating: { account: AccountBalance; amount: number; label?: "purchases" | "used" }[];
   investing: { account: AccountBalance; amount: number }[];
   financing: { account: AccountBalance; amount: number }[];
   totalOperating: number;
@@ -113,7 +113,27 @@ export async function cashFlow(db: Db, from: string, to: string): Promise<CashFl
   // Buying equipment and paying deposits is investing; partners and lenders are financing; the rest is day-to-day.
   const investing = others.filter((x) => x.account.type === "asset" && ((x.account.code >= "1500" && x.account.code <= "1589") || x.account.systemKey === "deposits"));
   const financing = others.filter((x) => x.account.type === "equity" || x.account.systemKey === "loans");
-  const operating = others.filter((x) => !investing.includes(x) && !financing.includes(x));
+  const operating: CashFlow["operating"] = others.filter((x) => !investing.includes(x) && !financing.includes(x));
+  // Stock is shown as what was bought and, separately, what was used up (a cost with no money moving).
+  const stockAt = operating.findIndex((x) => x.account.systemKey === "inventory");
+  const stockAccount = stockAt >= 0 ? operating[stockAt].account : moved.find((a) => a.systemKey === "inventory");
+  if (stockAccount) {
+    const res = await db.execute(sql`
+      select coalesce(sum(l.credit_fils - l.debit_fils), 0) as used
+      from journal_lines l
+      join journal_entries e on e.id = l.entry_id
+      join inventory_movements m on m.id = e.source_id
+      where l.account_id = ${stockAccount.id}::uuid and e.source_type = 'stock' and m.reason <> 'restock'
+        and e.date >= ${from}::date and e.date <= ${to}::date`);
+    const rows = ((res as unknown as { rows?: unknown[] }).rows ?? (res as unknown as unknown[])) as { used: string }[];
+    const used = Number(rows[0]?.used ?? 0);
+    const bought = -stockAccount.balance - used;
+    const split: CashFlow["operating"] = [];
+    if (bought !== 0) split.push({ account: { ...stockAccount, id: `${stockAccount.id}:purchases` }, amount: bought, label: "purchases" });
+    if (used !== 0) split.push({ account: { ...stockAccount, id: `${stockAccount.id}:used`, code: `${stockAccount.code}b` }, amount: used, label: "used" });
+    if (stockAt >= 0) operating.splice(stockAt, 1, ...split);
+    else operating.push(...split);
+  }
   const sum = (xs: { amount: number }[]) => xs.reduce((n, x) => n + x.amount, 0);
   const totalOperating = profit + sum(operating);
   const totalInvesting = sum(investing);
@@ -128,9 +148,10 @@ export function cashFlowLines(cur: CashFlow, prev: CashFlow, t: Dictionary, lang
   const R = t.finance.reports;
   const rows = (a: CashFlow["operating"], b: CashFlow["operating"]): Line[] => {
     const before = new Map(b.map((x) => [x.account.id, x.amount]));
-    const out = a.map((x) => ({ code: x.account.code, label: name(x.account, lang), value: x.amount, previous: before.get(x.account.id) ?? 0, level: 1 as const }));
+    const label = (x: CashFlow["operating"][number]) => (x.label ? t.finance.stock[x.label] : name(x.account, lang));
+    const out = a.map((x) => ({ code: x.account.code, label: label(x), value: x.amount, previous: before.get(x.account.id) ?? 0, level: 1 as const }));
     const seen = new Set(a.map((x) => x.account.id));
-    for (const x of b) if (!seen.has(x.account.id)) out.push({ code: x.account.code, label: name(x.account, lang), value: 0, previous: x.amount, level: 1 as const });
+    for (const x of b) if (!seen.has(x.account.id)) out.push({ code: x.account.code, label: label(x), value: 0, previous: x.amount, level: 1 as const });
     return out.sort((x, y) => x.code.localeCompare(y.code)).map((l) => ({ ...l, code: undefined }));
   };
   return [

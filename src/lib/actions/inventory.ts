@@ -97,6 +97,7 @@ export async function receiveStock(_: ActionState, formData: FormData): Promise<
   if (!live || live.deletedAt) return { error: t(lang).inventory.deletedLocked };
   let accountId: string | null = null;
   let billId: string | null = null;
+  let expenseId: string | null = null;
   if (payWhen === "later") {
     // On credit: a bill owed to the supplier, posted straight to stock.
     if (!supplier) return { error: S.supplierRequired };
@@ -104,7 +105,20 @@ export async function receiveStock(_: ActionState, formData: FormData): Promise<
     const due = str(formData, "dueDate");
     const inventory = await systemAccount(db, "inventory");
     billId = (await createBill(db, { supplier, date: today, dueDate: /^\d{4}-\d{2}-\d{2}$/.test(due) && due >= today ? due : today, description: `Stock: ${live.nameEn}`, amountFils: total, accountId: inventory.id, userId: user.id })).id;
-  } else if (payWhen !== "recorded") {
+  } else if (payWhen === "expense") {
+    // Already paid through an expense in an inventory category: the money left with that expense.
+    const wanted = str(formData, "expenseId");
+    const [paid] = UUID_RE.test(wanted)
+      ? await db
+          .select({ id: schema.expenses.id })
+          .from(schema.expenses)
+          .innerJoin(schema.expenseCategories, eq(schema.expenseCategories.id, schema.expenses.categoryId))
+          .where(and(eq(schema.expenses.id, wanted), eq(schema.expenseCategories.kind, "inventory")))
+          .limit(1)
+      : [];
+    if (!paid) return { error: S.expenseRequired };
+    expenseId = paid.id;
+  } else {
     accountId = await resolveMoneyAccount(db, str(formData, "accountId"), paidWith);
   }
   await moveStock(db, {
@@ -118,6 +132,7 @@ export async function receiveStock(_: ActionState, formData: FormData): Promise<
     paidWith,
     accountId,
     billId,
+    expenseId,
   });
   await audit("inventory.receive", { type: "inventory", id: itemId, label: await itemName(itemId) }, { quantity: qty / 1000, totalFils: total, supplier: optStr(formData, "supplier") });
   refresh();

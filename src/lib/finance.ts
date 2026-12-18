@@ -157,7 +157,7 @@ export type FinanceReport = {
   total: MonthFigures;
   /** Inventory items whose job usage in the range had no cost recorded. */
   uncostedItems: number;
-  categories: { id: string; code: string; nameEn: string; nameAr: string; kind: "operating" | "asset" }[];
+  categories: { id: string; code: string; nameEn: string; nameAr: string; kind: "operating" | "asset" | "inventory" }[];
 };
 
 /**
@@ -471,4 +471,17 @@ export async function prepaidExpenses(db: Db, asOf: string): Promise<number> {
       ),
     );
   return Math.round(rows.reduce((a, r) => a + prepaidPortion(r.amount, r.date, r.from!, r.to!, monthEnd), 0));
+}
+
+/** The "Inventory purchases" category (created the first time it is needed). Its expenses post to Inventory, never to a cost. */
+export async function ensureInventoryCategory(db: Db) {
+  const [found] = await db.select().from(schema.expenseCategories).where(eq(schema.expenseCategories.code, "inventory_purchases")).limit(1);
+  if (found) return found;
+  const [inventory] = await db.select({ id: schema.glAccounts.id }).from(schema.glAccounts).where(eq(schema.glAccounts.systemKey, "inventory")).limit(1);
+  const [row] = await db
+    .insert(schema.expenseCategories)
+    .values({ code: "inventory_purchases", nameEn: "Inventory purchases", nameAr: "مشتريات مخزون", kind: "inventory", sortOrder: 95, accountId: inventory?.id ?? null })
+    .onConflictDoNothing()
+    .returning();
+  return row ?? (await db.select().from(schema.expenseCategories).where(eq(schema.expenseCategories.code, "inventory_purchases")).limit(1))[0];
 }

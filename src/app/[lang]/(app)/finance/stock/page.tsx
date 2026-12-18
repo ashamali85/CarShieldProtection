@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { and, eq, gte, inArray, isNull, lte, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { formatMoney, formatQty } from "@/i18n";
 import { pageContext } from "@/lib/page";
@@ -35,6 +35,20 @@ async function StockValue({ params, searchParams }: PageProps<"/[lang]/finance/s
     const cost = i.avgCostFils ?? i.unitCostFils;
     return { ...i, cost, value: cost == null ? null : Math.round((i.onHandMilli * cost) / 1000) };
   });
+  // Stock bought through Expenses: each such expense against the receipts linked to it.
+  const stockExpenses = await db
+    .select({
+      id: schema.expenses.id,
+      date: schema.expenses.date,
+      vendor: schema.expenses.vendor,
+      description: schema.expenses.description,
+      amount: schema.expenses.amountFils,
+      linked: sql<string>`(select coalesce(sum(m.total_cost_fils), 0) from inventory_movements m where m.expense_id = expenses.id)`,
+    })
+    .from(schema.expenses)
+    .innerJoin(schema.expenseCategories, eq(schema.expenseCategories.id, schema.expenses.categoryId))
+    .where(eq(schema.expenseCategories.kind, "inventory"))
+    .orderBy(schema.expenses.date);
   const itemsTotal = rows.reduce((n, r) => n + (r.value ?? 0), 0);
   const books = balances.find((a) => a.systemKey === "inventory")?.balance ?? 0;
   const uncosted = rows.filter((r) => r.cost == null).length;
@@ -112,6 +126,47 @@ async function StockValue({ params, searchParams }: PageProps<"/[lang]/finance/s
                   <td className="num px-4 py-3 text-end whitespace-nowrap">{money(itemsTotal)}</td>
                 </tr>
               </tfoot>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <h2 className="section-title mt-8">{S.linkedTitle}</h2>
+      <p className="hint mb-3">{S.linkedHint}</p>
+      <section className="card">
+        {stockExpenses.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-muted sm:px-6">{S.noneLinked}</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table min-w-[36rem]">
+              <thead>
+                <tr>
+                  <th>{t.finance.tabs.expenses}</th>
+                  <th className="text-end">{S.expenseAmount}</th>
+                  <th className="text-end">{S.linkedTotal}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {stockExpenses.map((x) => {
+                  const linked = Number(x.linked);
+                  return (
+                    <tr key={x.id}>
+                      <td>
+                        <Link href={`/${lang}/finance/expenses/${x.id}`} className="link auto-dir">
+                          {x.vendor ? `${x.vendor} · ` : ""}
+                          {x.description}
+                        </Link>
+                      </td>
+                      <td className="num text-end whitespace-nowrap">{money(x.amount)}</td>
+                      <td className="num text-end whitespace-nowrap">{money(linked)}</td>
+                      <td className={`text-sm ${linked === x.amount ? "text-emerald-700" : "text-red-700"}`} role={linked === x.amount ? undefined : "alert"}>
+                        {linked === x.amount ? S.linkedOk : S.linkedOff.replace("{linked}", money(linked)).replace("{amount}", money(x.amount))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
             </table>
           </div>
         )}

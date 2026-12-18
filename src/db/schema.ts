@@ -549,6 +549,8 @@ export const inventoryMovements = pgTable(
     /** Restocks bought on credit: the supplier's bill. */
     billId: uuid("bill_id").references(() => bills.id, { onDelete: "set null" }),
     /** Count corrections: why the stock changed (count, wastage, loss, damage). */
+    /** Restocks paid through an expense already recorded (so the money is not counted a second time). */
+    expenseId: uuid("expense_id").references(() => expenses.id, { onDelete: "set null" }),
     adjustReason: text("adjust_reason"),
     userId: uuid("user_id").references(() => users.id, {
       onDelete: "set null",
@@ -867,7 +869,8 @@ export type PayrollStatus = (typeof payrollStatus.enumValues)[number];
 // ─────────────────────────── Finance ───────────────────────────
 
 /** "operating" costs go to the P&L; "asset" purchases (equipment) only to the cash flow as investing. */
-export const expenseKind = pgEnum("expense_kind", ["operating", "asset"]);
+/** operating = a running cost; asset = something bought to keep; inventory = stock bought for resale (a cost only when used on a job). */
+export const expenseKind = pgEnum("expense_kind", ["operating", "asset", "inventory"]);
 export const cashEntryKind = pgEnum("cash_entry_kind", [
   "capital_in",
   "owner_drawing",

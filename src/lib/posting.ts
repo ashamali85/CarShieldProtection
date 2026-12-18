@@ -152,7 +152,8 @@ async function desiredEntry(db: Db, type: SourceType, id: string): Promise<Desir
     if (m.reason === "restock") {
       // Bought and paid on the spot. Stock bought on a bill is posted by the bill; stock whose
       // purchase was already recorded as an expense is not posted again.
-      if (!m.accountId || !m.totalCostFils || m.totalCostFils <= 0) return null;
+      // Stock paid through a recorded expense is posted by that expense.
+      if (m.expenseId || !m.accountId || !m.totalCostFils || m.totalCostFils <= 0) return null;
       return { date, memo: `Stock bought: ${row.item}`, lines: [dr(inventory, m.totalCostFils), cr(m.accountId, m.totalCostFils)] };
     }
     if (m.unitCostFils == null) return null;
